@@ -183,7 +183,7 @@ function help() {
   paragraph(body,'Pilih akun untuk melihat kuota. Tab yang sudah dibuka tetap berjalan saat Anda berpindah akun. Tutup tab untuk membebaskan RAM. Login dan riwayat tetap tersimpan.');
   paragraph(body,'Codex hemat melewati alat MCP lokal opsional. Pilih Codex lengkap di menu terminal untuk memuat semua alat.');
   paragraph(body,'Tombol + membuka Codex hemat. Klik panah di samping + untuk memilih mode, melanjutkan riwayat, atau membuka PowerShell. Waktu reset kuota memakai WIB.');
-  paragraph(body,'Waktu di bawah setiap bar menunjukkan reset otomatis. Jika ada reset manual tersimpan, ketik /usage di tab Codex akun itu untuk memeriksa syarat dan masa berlakunya.');
+  paragraph(body,'Waktu di bawah setiap bilah menunjukkan reset otomatis. “Bisa reset” berarti akun diperkirakan sudah bisa memakai reset yang tersimpan. Ketik /usage di tab Codex akun itu untuk memeriksa dan mengonfirmasi reset manual.');
   const keys=[
     ['Codex hemat','Ctrl + Shift + T'],
     ['Buka PowerShell','Ctrl + Shift + P'],
@@ -219,15 +219,14 @@ function resetLine(info,compact=false) {
   if(!info || !info.count)return el('span','reset-none',info?'Tidak ada':'—');
   const {count,usable,expiresAt}=info;
   const line=el('span','manual-reset'+(usable?' usable':''));
-  const label=usable?'Bisa reset':'Tersimpan';
   if(compact) {
-    line.append(label,el('small','',count+' reset'+(expiresAt?' · '+date(expiresAt):'')));
+    line.append(usable?'Bisa reset':'Tersimpan',el('small','',count+' reset'+(expiresAt?' · '+date(expiresAt):'')));
   } else {
-    line.append(svg('list-restart'),usable?'Bisa reset · '+count+' tersedia':count+' reset tersimpan');
-    if(expiresAt)line.append(el('small','','Hingga '+date(expiresAt)));
+    line.append(svg('list-restart'),usable?'Bisa reset ('+count+')':count+' reset tersimpan');
+    if(expiresAt)line.append(el('small','',(count>1?'Terdekat ':'Hingga ')+date(expiresAt)+' '+clock(expiresAt)));
   }
-  line.title=count+' reset tersimpan.'+(expiresAt?' Batas waktu terdekat '+date(expiresAt,true)+' pukul '+clock(expiresAt)+' WIB.':'')+
-    ' Periksa melalui /usage di tab Codex akun ini.';
+  line.title=count+' reset tersimpan.'+(expiresAt?' Kedaluwarsa terdekat '+date(expiresAt,true)+' pukul '+clock(expiresAt)+' WIB.':'')+
+    (usable?' Akun ini diperkirakan bisa memakai reset sekarang.':'')+' Periksa melalui /usage di tab Codex akun ini.';
   return line;
 }
 function scheduledReset(w,now) {
@@ -296,7 +295,7 @@ function profileCard(p,index,now) {
     select.append(meters);
     const reset=manualReset(p,now);
     if(reset?.count)select.append(resetLine(reset));
-    if (p.limits?.blocked) msg='Kuota dibatasi OpenAI';
+    if (p.limits?.blocked) msg='Kuota reguler dibatasi OpenAI';
     else if (ms && ms < Date.now() && !manual) msg='Periksa tanggal tagihan';
   } else if (p.status==='signedOut') {
     msg='Sesi belum aktif. Masuk lewat browser.';action='Login ChatGPT';fn=()=>login(p);
@@ -324,8 +323,20 @@ function liveStatus(p) {
 }
 let resetTimer;
 $('#refresh').before(hint(el('span','reset-zone','WIB'),'Jadwal reset dalam Waktu Indonesia Barat'));
-function drawAccounts() {
+function resetDeadlines(p) {
+  const {five,week,resets}=p.limits||{};
+  return [five?.reset,week?.reset,resets?.expiresAt];
+}
+function updateResets(since) {
   const now=Date.now();
+  // A deadline invalidates the snapshot. Only a new read can confirm the balance.
+  for(const p of state.profiles) {
+    if(p.status!=='ready'||p.busy||p.error)continue;
+    if(resetDeadlines(p).some(t=>t>since && t<=now))api.refresh(p.id).catch(e=>notice(e.message));
+  }
+  drawAccounts(now);
+}
+function drawAccounts(now=Date.now()) {
   let next=Infinity;
   const list=$('#accounts');
   const before=document.activeElement, id=before.closest('.profile')?.dataset.id;
@@ -333,9 +344,10 @@ function drawAccounts() {
   for(const card of [...list.children])if(!ids.has(card.dataset.id))card.remove();
   state.profiles.forEach((p,index)=>{
     // Invalidate only the cards whose displayed time or eligibility changes.
-    const {five,week,resets}=p.limits||{};
-    const change=Math.min(...[five?.reset,week?.reset,resets?.expiresAt,
-      resets?.expiresAt-expiryGraceMs,resets && p.checked+freshnessMs].filter(t=>t>now));
+    const resets=p.limits?.resets;
+    const changes=resetDeadlines(p);
+    if(resets)changes.push(resets.expiresAt-expiryGraceMs,p.checked+freshnessMs);
+    const change=Math.min(...changes.filter(t=>t>now));
     next=Math.min(next,change);
     const key=JSON.stringify([p,state.login?.id===p.id,index,change]);
     const old=list.children[index];
@@ -352,7 +364,7 @@ function drawAccounts() {
     if(old)old.replaceWith(card);else list.append(card);
   });
   clearTimeout(resetTimer);
-  if(next<Infinity)resetTimer=setTimeout(drawAccounts,Math.max(1,Math.min(next-Date.now(),2147483647)));
+  if(next<Infinity)resetTimer=setTimeout(()=>updateResets(now),Math.max(1,Math.min(next-Date.now(),2147483647)));
   if(id && !before.isConnected) {
     const card=Array.from(list.children).find(c=>c.dataset.id===id);
     card?.querySelector(before.classList.contains('ctrl')?'.ctrl':'.select')?.focus({preventScroll:true});
@@ -367,7 +379,7 @@ function drawAccounts() {
   $('#refresh').disabled=busy||current().status==='missing';
   const add=$('#add'),label=state.login?'Lihat login':'Tambah akun';
   if(add.textContent!==label)add.replaceChildren(svg(state.login?'log-in':'plus'),label);
-  if(dialog.open && dialogKey==='compare') drawComparison();
+  if(dialog.open && dialogKey==='compare') drawComparison(now);
 }
 function compare() {
   modal('Bandingkan kuota',{key:'compare'});
@@ -377,8 +389,7 @@ for(const id of ['usage','billing']){
   const item=$('#'+id);
   hint(item,item.textContent.trim());
 }
-function drawComparison() {
-  const now=Date.now();
+function drawComparison(now=Date.now()) {
   const body=$('#body');
   const focus=document.activeElement.dataset.account;
   const row=el('div','compare-row compare-label');
