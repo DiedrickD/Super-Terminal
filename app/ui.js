@@ -169,6 +169,7 @@ function links(type) {
 function help() {
   const body=modal('Super Terminal');
   paragraph(body,'Pilih akun di panel kiri untuk berpindah. Tab akun sebelumnya terus berjalan selama jendela terbuka. File di folder yang sama bisa diubah oleh kedua akun.');
+  paragraph(body,'Selesai berarti respons Codex sudah siap. Anda bisa mengirim pesan berikutnya di tab yang sama. Jika muncul Menunggu, buka tab untuk menjawab pertanyaan Codex.');
   paragraph(body,'Kuota yang ditampilkan adalah sisa pemakaian Codex. Waktu reset menggunakan WIB. Klik ↻ untuk mengecek ulang semua akun.');
   const keys=[
     ['Buka Codex','Ctrl + Shift + T'],['Buka PowerShell','Ctrl + Shift + P'],
@@ -216,6 +217,7 @@ function profileCard(p,index) {
   const text=el('span','person-text'),row=el('span','name-row');
   row.append(el('span','name',p.name));
   if(p.plan==='plus') row.append(el('span','plan','Plus'));
+  row.append(liveStatus(p));
   const email=el('span','email',p.email || (p.busy?'Memeriksa akun…':p.id==='default'?'Codex utama':'Belum terhubung'));
   email.title=email.textContent;
   text.append(row,email);person.append(av,text);select.append(person);
@@ -238,8 +240,6 @@ function profileCard(p,index) {
     end.title=manual?'Tanggal diisi manual':ms?'Data sesi Codex · '+clock(ms)+' WIB. Konfirmasi perpanjangan di ChatGPT.':'Masukkan tanggal dari tagihan melalui Pengaturan akun.';
     const sync=el('span','time');
     sync.append(svg(p.busy?'refresh-cw':'clock-3'),p.busy?'Mengecek kuota…':p.checked?'Dicek '+clock(p.checked)+' WIB':'Belum diperbarui');
-    if (active) sync.append(el('span','right','Aktif'));
-    else if (forProfile(p.id).some(t=>!t.exited)) sync.append(el('span','right','Berjalan'));
     meters.append(end,sync);select.append(meters);
     if (p.limits?.blocked) msg='Kuota reguler dibatasi oleh OpenAI.';
     else if(p.limits?.five?.remaining===0||p.limits?.week?.remaining===0) msg='Salah satu kuota sudah habis.';
@@ -296,7 +296,7 @@ function drawComparison() {
     const name=el('strong','',p.name);
     const status=p.status==='signedOut'?'Perlu login':p.status==='other'?'Paket lain':p.error?'Refresh gagal':p.busy?'Memeriksa…':
       p.limits?.blocked?'Dibatasi OpenAI':p.checked?'Dicek '+clock(p.checked)+' WIB':'Belum dicek';
-    name.append(el('small',p.error?'danger':'',status));
+    name.append(el('small',p.error?'danger':'',status),liveStatus(p));
     b.append(name);
     for(const w of [p.limits?.five,p.limits?.week]){
       const item=el('span','meter '+severity(w),percent(w));

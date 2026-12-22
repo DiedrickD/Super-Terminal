@@ -2,12 +2,12 @@
   "name": "super-terminal",
   "productName": "Super Terminal",
   "description": "Terminal lokal untuk profil Codex ChatGPT Plus",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "main": "app/main.cjs",
   "scripts": {
     "start": "node scripts/assets.cjs && electron .",
-    "test": "node --test test/core.test.cjs",
+    "test": "node --test test/core.test.cjs test/activity.test.cjs",
     "test:desktop": "node scripts/assets.cjs && electron test/desktop.cjs",
     "build": "node scripts/assets.cjs && node scripts/package.cjs"
   },

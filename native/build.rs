@@ -36,6 +36,7 @@ fn main() {
     let mut scripts = String::new();
     for path in [
         "../app/icons.js",
+        "../app/activity.js",
         "ui/bridge.js",
         "ui/ui.js",
         "ui/terminal.js",

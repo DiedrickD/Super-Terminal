@@ -83,8 +83,12 @@ h1 {font-size:13px;font-weight:600;letter-spacing:-.12px}
   color:var(--muted);font-size:11px;font-weight:470;line-height:17px;
 }
 .live::before {content:"";box-sizing:border-box;width:6px;height:6px;flex:none;border-radius:50%;border:1px solid #8791a1}
-.live.running {color:var(--mint)}
-.live.running::before {background:currentColor;border-color:transparent}
+.activity {flex:none;font-size:11px;color:var(--muted)}
+.live.done,.activity.done {color:var(--mint)}
+.live.running,.activity.running {color:#98c6ff}
+.live.waiting,.activity.waiting {color:var(--amber)}
+.live.error,.activity.error {color:var(--warn)}
+.live:is(.done,.running,.waiting,.error)::before {background:currentColor;border-color:transparent}
 .meters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px;margin-top:9px}
 .meter {--meter:#86d8bc;display:block;min-width:0}
 .meter.low {--meter:var(--amber)}
@@ -121,7 +125,7 @@ main {display:grid;grid-template-rows:var(--top) minmax(0,1fr);min-width:0;min-h
 #tabs {display:flex;align-items:center;gap:3px;overflow:auto hidden;scrollbar-width:none;min-width:0;margin:0 3px}
 #tabs:not(:empty) {border-left:1px solid var(--line);padding-left:8px}
 #tabs:empty + #new {margin-left:3px}
-.tab {background:transparent;max-width:210px;min-width:133px;flex:none;height:33px;border-radius:7px;padding-right:4px;color:var(--sub)}
+.tab {background:transparent;max-width:256px;min-width:133px;flex:none;height:33px;border-radius:7px;padding-right:4px;color:var(--sub)}
 .tab:hover {background:var(--hover)}
 .tab.on {background:#262e38;color:var(--fg)}
 .tab.on .tab-name i {color:var(--mint)}

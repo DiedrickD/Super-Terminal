@@ -111,12 +111,11 @@ function drawTabs() {
     if (item.profile!==state.active) continue;
     const label=[tabName(item.kind),modeName(item)].filter(Boolean).join(' ');
     const count=labelCounts[label]=(labelCounts[label]||0)+1;
-    const title=label+(count>1?' '+count:'')+(item.exited?' · selesai':'');
+    const name=label+(count>1?' '+count:'');
     const wrap=el('div','tab'+(item===tab?' on':''));
     const b=button('',tabIcon(item.kind),()=>selectTab(item),'tab-name');
     b.setAttribute('aria-pressed',String(item===tab));
-    b.title=title+' · '+item.dir;
-    b.append(el('span','',title));
+    const title=tabCaption(b,item,name);
     wrap.append(b,hint(button('','x',()=>closeTab(item),'icon'),'Tutup '+title));
     strip.append(wrap);
   }
@@ -178,6 +177,7 @@ async function openTab(kind,light=isCodex(kind)) {
   selectTab(t);
   try {
     term.open(node);
+    watchActivity(t);
     t.ready=true;
     fit(t);
     term.onData(chunk=>{ if(!t.exited && t===selected())api.input({id:t.id,chunk}); });
@@ -252,8 +252,8 @@ api.listen('output',({id,bytes})=>{
 api.listen('exit',({id,exitCode})=>{
   const t=panes.get(id);
   if(!t)return;
-  t.exited=true;
-  t.term.writeln('\r\n\x1b[90mSesi selesai (kode '+(exitCode??0)+'). Klik + untuk memulai sesi baru.\x1b[0m');
+  const message=activity.finish(t,exitCode);
+  t.term.writeln('\r\n\x1b[90m'+message+'. Klik + untuk memulai sesi baru.\x1b[0m');
   drawTabs();drawAccounts();
 });
 api.listen('notice',notice);

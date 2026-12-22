@@ -181,6 +181,7 @@ function links(type) {
 function help() {
   const body=modal('Super Terminal');
   paragraph(body,'Pilih akun untuk melihat kuota. Tab yang sudah dibuka tetap berjalan saat Anda berpindah akun. Tutup tab untuk membebaskan RAM. Login dan riwayat tetap tersimpan.');
+  paragraph(body,'Selesai berarti respons Codex sudah siap. Anda bisa mengirim pesan berikutnya di tab yang sama. Jika muncul Menunggu, buka tab untuk menjawab pertanyaan Codex.');
   paragraph(body,'Codex hemat melewati alat MCP lokal opsional. Pilih Codex lengkap di menu terminal untuk memuat semua alat.');
   paragraph(body,'Tombol + membuka Codex hemat. Klik panah di samping + untuk memilih mode, melanjutkan riwayat, atau membuka PowerShell. Waktu reset kuota memakai WIB.');
   paragraph(body,'Waktu di bawah setiap bilah menunjukkan reset otomatis. “Bisa reset” berarti akun diperkirakan sudah bisa memakai reset yang tersimpan. Ketik /usage di tab Codex akun itu untuk memeriksa dan mengonfirmasi reset manual.');
@@ -314,13 +315,6 @@ function profileCard(p,index,now) {
   }
   return card;
 }
-function liveStatus(p) {
-  const k=p.running||0;
-  const live=el('span','live'+(k?' running':''),k?'Berjalan · '+k:'Berhenti');
-  live.title=k?k+' terminal berjalan di Super Terminal Rust':'Tidak ada terminal berjalan di Super Terminal Rust';
-  live.setAttribute('aria-label',live.title);
-  return live;
-}
 let resetTimer;
 $('#refresh').before(hint(el('span','reset-zone','WIB'),'Jadwal reset dalam Waktu Indonesia Barat'));
 function resetDeadlines(p) {
@@ -349,7 +343,7 @@ function drawAccounts(now=Date.now()) {
     if(resets)changes.push(resets.expiresAt-expiryGraceMs,p.checked+freshnessMs);
     const change=Math.min(...changes.filter(t=>t>now));
     next=Math.min(next,change);
-    const key=JSON.stringify([p,state.login?.id===p.id,index,change]);
+    const key=JSON.stringify([p,state.login?.id===p.id,index,change,activity.summary(forProfile(p.id))]);
     const old=list.children[index];
     if(old?.renderKey===key) {
       const active=p.id===state.active;
@@ -372,7 +366,7 @@ function drawAccounts(now=Date.now()) {
   const busy=state.profiles.some(p=>p.busy&&state.login?.id!==p.id);
   $('#count').textContent=state.profiles.length;
   const total=state.profiles.reduce((n,p)=>n+p.running,0);
-  $('#sync span').textContent=total?total+' terminal berjalan':'Tidak ada terminal berjalan';
+  $('#sync span').textContent=total?total+' terminal terbuka':'Tidak ada terminal terbuka';
   $('#sync').title='Terminal di jendela Rust ini. Kuota diperbarui otomatis setiap 3 menit.';
   $('#sync').classList.toggle('on',total>0);
   $('#refresh').classList.toggle('busy',busy);
