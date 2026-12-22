@@ -1,0 +1,17 @@
+node_modules/
+build/
+native/target/
+*.log
+*.local
+*.png
+*.ico
+*.lnk
+.env
+.env.*
+.21st/
+auth.json
+profiles*.json
+*.pem
+*.key
+*.pfx
+**/profiles/

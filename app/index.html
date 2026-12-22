@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Super Terminal</title>
+  <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css">
+  <link rel="stylesheet" href="app.css">
+  <script defer src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
+  <script defer src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script defer src="icons.js"></script>
+  <script defer src="ui.js"></script>
+  <script defer src="launchers.js"></script>
+  <script defer src="terminal.js"></script>
+</head>
+<body>
+<header class="titlebar">
+  <div class="brand"><img alt="" src="logo.svg" width="25" height="25">Super Terminal</div>
+  <button id="folder" class="subtle" title="Pilih folder untuk terminal baru"><i data-i="folder"></i><span></span><i data-i="chevron-down"></i></button>
+  <div class="push"></div>
+  <button class="access" id="access" hidden title="Codex bisa mengubah file dan menjalankan perintah tanpa meminta izin"><i data-i="shield-alert"></i>Codex · Akses penuh</button>
+  <button id="guide" class="icon" title="Pintasan dan panduan (F1)" aria-label="Pintasan dan panduan"><i data-i="keyboard"></i></button>
+</header>
+<div class="work">
+  <aside aria-label="Akun ChatGPT">
+    <div class="side-heading">
+      <h1>Akun ChatGPT</h1><span id="count"></span>
+      <div class="push"></div>
+      <button class="icon" id="refresh" aria-label="Perbarui semua kuota" title="Perbarui semua kuota"><i data-i="refresh-cw"></i></button>
+    </div>
+    <div class="account-list">
+      <div id="accounts"></div>
+    </div>
+    <button id="add" class="add"><i data-i="plus"></i>Tambah akun</button>
+    <div class="side-end">
+      <button id="compare"><i data-i="list-restart"></i>Bandingkan kuota</button>
+      <button id="usage"><i data-i="arrow-up-right"></i>Penggunaan Codex</button>
+      <button id="billing"><i data-i="calendar-days"></i>Langganan ChatGPT</button>
+    </div>
+  </aside>
+  <main>
+    <div class="strip">
+      <button id="sidebar" class="icon" aria-label="Tampilkan atau sembunyikan akun" title="Panel akun (Ctrl+Shift+B)"><i data-i="panel-left"></i></button>
+      <div id="tabs" aria-label="Tab terminal"></div>
+      <button class="icon" id="new" aria-label="Terminal baru" title="Terminal baru (Ctrl+Shift+T)"><i data-i="plus"></i></button>
+      <button class="icon" id="menu" title="Pilihan terminal" aria-label="Pilihan terminal"><i data-i="chevron-down"></i></button>
+      <div class="push"></div>
+      <button id="shell" class="subtle" title="Buka PowerShell (Ctrl+Shift+P)"><i data-i="terminal"></i>PowerShell</button>
+      <div class="divider"></div>
+      <button id="shrink" class="icon" title="Perkecil tulisan (Ctrl dan -)" aria-label="Perkecil tulisan"><i data-i="minus"></i></button>
+      <button id="zoom" title="Kembalikan ukuran tulisan" aria-label="Kembalikan ukuran tulisan">14</button>
+      <button id="grow" class="icon" title="Perbesar tulisan (Ctrl dan +)" aria-label="Perbesar tulisan"><i data-i="plus"></i></button>
+    </div>
+    <div id="stage">
+      <div id="empty">
+        <div class="empty-glyph"><i data-i="terminal"></i></div>
+        <h2 id="empty-title">Memeriksa akun…</h2>
+        <p id="empty-note">Menghubungkan ke Codex di komputer ini.</p>
+        <div id="empty-buttons"></div>
+        <div id="agent-buttons"></div>
+      </div>
+    </div>
+  </main>
+</div>
+<footer>
+  <div id="sync" title="Kuota semua akun diperiksa setiap 3 menit selama aplikasi terbuka"><i data-i="clock-3"></i><span>Refresh otomatis tiap 3 menit</span></div>
+  <div class="status"><span class="led"></span><span id="identity"></span><span id="pwd"></span></div>
+  <div class="push"></div>
+  <div id="capacity"></div>
+  <div id="version"></div>
+</footer>
+<div id="popover" role="group" hidden></div>
+<dialog aria-labelledby="heading">
+  <form id="form">
+    <div class="dialog-head"><h2 id="heading"></h2>
+      <button type="button" class="icon" id="dismiss" title="Tutup" aria-label="Tutup"><i data-i="x"></i></button>
+    </div>
+    <div id="body"></div>
+    <p id="form-error" role="alert" hidden></p>
+    <div id="buttons"></div>
+  </form>
+</dialog>
+<div id="notice" role="status" hidden></div>
+</body>
+</html>
