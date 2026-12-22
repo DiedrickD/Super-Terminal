@@ -61,12 +61,11 @@ function drawTabs() {
     item.node.hidden=item!==tab;
     if (item.profile!==state.active) continue;
     const count=labelCounts[item.kind]=(labelCounts[item.kind]||0)+1;
-    const title=tabName(item.kind)+(count>1?' '+count:'')+(item.exited?' · selesai':'');
+    const name=tabName(item.kind)+(count>1?' '+count:'');
     const wrap=el('div','tab'+(item===tab?' on':''));
     const b=button('',item.kind==='resume'?'history':item.kind==='shell'?'terminal':'square-terminal',()=>selectTab(item),'tab-name');
     b.setAttribute('aria-pressed',String(item===tab));
-    b.title=title+' · '+item.dir;
-    b.append(el('span','',title));
+    const title=tabCaption(b,item,name);
     wrap.append(b,hint(button('','x',()=>closeTab(item),'icon'),'Tutup '+title));
     strip.append(wrap);
   }
@@ -120,6 +119,7 @@ async function openTab(kind) {
   selectTab(t);
   try {
     term.open(node);
+    watchActivity(t);
     t.ready=true;
     fit(t);
     term.onData(chunk=>{ if(!t.exited && t===selected())api.input({id:t.id,chunk}); });
@@ -136,6 +136,7 @@ async function openTab(kind) {
       else pasteSelected();
     });
     t.dir=await api.open({id:t.id,profile:t.profile,kind,cols:term.cols,rows:term.rows});
+    drawAccounts();
     if(t===selected()) {fit(t);focusTerminal();}
     drawStatus();
   } catch(error) {
@@ -179,8 +180,8 @@ api.listen('output',({id,chunk})=>panes.get(id)?.term.write(chunk));
 api.listen('exit',({id,exitCode})=>{
   const t=panes.get(id);
   if(!t)return;
-  t.exited=true;
-  t.term.writeln('\r\n\x1b[90mSesi selesai (kode '+(exitCode??0)+'). Klik + untuk memulai sesi baru.\x1b[0m');
+  const message=activity.finish(t,exitCode);
+  t.term.writeln('\r\n\x1b[90m'+message+'. Klik + untuk memulai sesi baru.\x1b[0m');
   drawTabs();drawAccounts();
 });
 api.listen('notice',notice);

@@ -1,6 +1,6 @@
 # Super Terminal
 
-## Super Terminal Rust 2.2.1
+## Super Terminal Rust 2.2.2
 
 Untuk memakai paket Windows x64 dari [GitHub Releases](https://github.com/DiedrickD/Super-Terminal/releases), ekstrak seluruh isi ZIP lalu buka **Super Terminal Rust.exe**. Biarkan `WebView2Loader.dll` di folder yang sama. Aplikasi memerlukan WebView2 Runtime dan Codex CLI.
 
@@ -13,7 +13,7 @@ npm.cmd ci
 
 **Ctrl+Shift+T** membuka Codex hemat dan **Ctrl+Shift+P** membuka PowerShell. Antarmuka memuat xterm.js hanya saat Anda membuka tab pertama. **Ctrl+Shift+B** menyembunyikan atau menampilkan panel akun. Tekan **F1** untuk melihat semua pintasan.
 
-Buka **Super Terminal Rust** dari Desktop atau Start. Versi Windows ini memakai Rust untuk profil, proses Codex, dan terminal ConPTY. WebView2 menampilkan antarmuka dan xterm.js. Panel kiri menampilkan jumlah terminal yang masih berjalan per akun. Tanda centang menandai akun yang sedang ditampilkan.
+Buka **Super Terminal Rust** dari Desktop atau Start. Versi Windows ini memakai Rust untuk profil, proses Codex, dan terminal ConPTY. WebView2 menampilkan antarmuka dan xterm.js. Panel kiri menampilkan status pekerjaan tiap akun. Tanda centang menandai akun yang sedang ditampilkan. Jumlah terminal yang terbuka ada di bagian bawah jendela.
 
 Memilih akun atau melihat kuota tidak lagi menjalankan Codex. Klik akun yang sudah masuk, lalu pilih salah satu tombol berikut.
 
@@ -31,7 +31,7 @@ Versi Rust mengimpor daftar profil satu kali ke `%LOCALAPPDATA%\SuperTerminal\pr
 
 Lihat [hasil audit, pengujian, dan cara membangun versi Rust](AUDIT-RUST.md).
 
-## Super Terminal 1.0 dengan Electron
+## Super Terminal 1.0.1 dengan Electron
 
 Aplikasi Windows x64 untuk memakai Codex CLI dengan akun ChatGPT Plus. Buka **Super Terminal** dari Desktop atau Start. Profil **Utama** mengikuti sesi Codex bawaan di komputer ini.
 
@@ -42,7 +42,13 @@ Aplikasi Windows x64 untuk memakai Codex CLI dengan akun ChatGPT Plus. Buka **Su
 3. Setelah masuk, periksa email profil. Dua profil dengan email yang sama bisa menunjukkan kuota akun yang sama.
 4. Klik nama akun atau tekan **Alt+1** sampai **Alt+9**. **Bandingkan kuota** atau **Ctrl+Shift+L** membuka tabel. Klik baris untuk berpindah.
 
-Saat berpindah akun, tab dan proses profil lain tetap berjalan. Status **Aktif** menandai profil yang sedang ditampilkan. **Berjalan** menandai profil lain yang masih punya terminal terbuka. Percakapan dan riwayat tetap di profil asal. Jika dua akun membuka folder kerja yang sama, keduanya bisa mengubah file yang sama.
+Saat berpindah akun, tab dan proses profil lain tetap berjalan. Percakapan dan riwayat tetap di profil asal. Jika dua akun membuka folder kerja yang sama, keduanya bisa mengubah file yang sama.
+
+## Membaca status pekerjaan
+
+Saat Codex melaporkan bahwa respons sudah selesai, tab dan panel akun menampilkan **Selesai**. Anda bisa langsung mengirim pesan berikutnya di tab yang sama. Saat Codex mulai mengerjakannya, status kembali menjadi **Berjalan**. **Menunggu** berarti Codex memerlukan masukan Anda. **Gagal** menandai kesalahan.
+
+Jika beberapa tab memakai satu akun, panel akun mengutamakan pekerjaan yang berjalan atau menunggu masukan. Lihat setiap tab untuk memeriksa hasilnya. Status mengikuti sinyal [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status) dari CLI. PowerShell dan CLI yang tidak mengirim sinyal tetap berstatus **Terbuka** sampai proses berakhir. Keluar dengan kode 0 menampilkan **Selesai**. Menutup tab terakhir mengembalikan status akun ke **Berhenti**.
 
 Menutup aplikasi menghentikan terminal dan menyimpan pilihan profil. Untuk membuka riwayat saat kembali, pilih panah di dekat tombol **+** lalu **Lanjutkan riwayat**. Tombol folder membuka terminal baru di direktori pilihan.
 

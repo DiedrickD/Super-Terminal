@@ -83,7 +83,7 @@ window.runSmokeTest=async()=>{
       for(let n=0;n<b.length;n++)if(b.getLine(n)?.translateToString(true).includes(needle))return true;
       return false;
     }
-    await until('shell ready',()=>has('PS ') && current().running===1 && !!$('.selected .running'),8000);
+    await until('shell ready',()=>has('PS ') && current().running===1 && !!$('.selected .live.open'),8000);
     report.shellMs=Math.round(performance.now()-start);
     step='roundtrip';
     const io=performance.now();
@@ -105,6 +105,10 @@ window.runSmokeTest=async()=>{
     }
     echo.sort((a,b)=>a-b);
     report.warmEchoMedianMs=Number(((echo[2]+echo[3])/2).toFixed(2));
+    // Send the same signals as Codex through real ConPTY, without a model call.
+    const signal=status=>t.term.input("[Console]::Write([string][char]27+']7501;state="+status+":app=codex'+[char]7)\r",true);
+    signal('working');
+    await until('turn started',()=>$('.tab.on .running') && $('.selected .live.running'));
     step='switch accounts';
     const times=[];
     for(let i=0;i<20;i++){
@@ -117,10 +121,24 @@ window.runSmokeTest=async()=>{
     report.switchMedianMs=Number(((times[9]+times[10])/2).toFixed(2));
     report.switchP95Ms=Number(times[18].toFixed(2));
     if(selected()!==t||!has('RUSTPTY731'))throw new Error('tab lost');
+    signal('done');
+    await until('turn completed',()=>$('.tab.on .done')?.textContent==='Selesai' && $('.selected .live.done'));
+    if(current().running!==1 || t.exited || selected()!==t)throw new Error('turn closed session');
+    compare();
+    if(!$('#body .is-active .live.done'))throw new Error('comparison missing completion');
+    dialog.close();
+    signal('working');
+    await until('next turn',()=>$('.selected .live.running') && !$('.tab .done'));
+    signal('blocked');
+    await until('waiting',()=>$('.selected .live.waiting') && $('.tab .waiting'));
+    signal('error');
+    await until('turn failed',()=>$('.selected .live.error') && $('.tab .error'));
+    report.turnStatus=true;
     step='close naturally';
     t.term.input("exit\r",true);
-    await until('natural exit',()=>t.exited&&!current().running&&!$('.profile .running'));
+    await until('natural exit',()=>t.exited&&!current().running&&$('.selected .live.done')&&$('.tab .done'));
     dispose(t);
+    if(!$('.selected .live.none'))throw new Error('status retained after tab closed');
     if(current().status==='missing'){
       report.codex='not installed';
       report.pass=true;
