@@ -3,7 +3,9 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    env, fs,
+    env,
+    ffi::OsString,
+    fs,
     io::{BufRead, BufReader, Write},
     os::windows::{fs::MetadataExt, process::CommandExt},
     path::{Path, PathBuf},
@@ -68,6 +70,44 @@ pub fn edge() -> Option<PathBuf> {
         .map(|p| PathBuf::from(p).join(r"Microsoft\Edge\Application\msedge.exe"))
         .find(|p| p.is_file())
 }
+fn allowed_env(k: &str) -> bool {
+    let k = k.to_ascii_uppercase();
+    !["CODEX_", "CHATGPT_", "OPENAI_", "ELECTRON_", "WEBVIEW2_"]
+        .iter()
+        .any(|p| k.starts_with(p))
+        && !matches!(
+            k.as_str(),
+            "NODE_OPTIONS"
+                | "NODE_PATH"
+                | "RUST_LOG"
+                | "RUST_BACKTRACE"
+                | "ANTHROPIC_API_KEY"
+                | "TERM"
+                | "COLORTERM"
+                | "PATH"
+        )
+}
+pub fn environment(bin: &Path, home: &Path) -> Vec<(OsString, OsString)> {
+    let mut pairs: Vec<_> = env::vars_os()
+        .filter(|(k, _)| allowed_env(&k.to_string_lossy()))
+        .collect();
+    let path = env::var_os("PATH").unwrap_or_default();
+    let dir = bin.parent().unwrap_or(Path::new("."));
+    let search = env::join_paths(
+        [dir.to_path_buf(), dir.join(r"..\codex-path")]
+            .into_iter()
+            .chain(env::split_paths(&path)),
+    )
+    .unwrap_or(path);
+    pairs.extend([
+        ("Path".into(), search),
+        ("CODEX_HOME".into(), home.as_os_str().into()),
+        ("TERM".into(), "xterm-256color".into()),
+        ("COLORTERM".into(), "truecolor".into()),
+    ]);
+    pairs.sort_by_cached_key(|(k, _)| k.to_ascii_uppercase());
+    pairs
+}
 pub fn version(bin: &Path) -> Option<String> {
     let out = Command::new(bin)
         .arg("--version")
@@ -112,11 +152,7 @@ impl Client {
         let mut child = Command::new(bin)
             .args(["app-server", "--stdio", "-c", r#"model_provider="openai""#])
             .env_clear()
-            .envs(crate::launcher::environment(
-                crate::launcher::Kind::Codex,
-                Some(bin),
-                home,
-            ))
+            .envs(environment(bin, home))
             .current_dir(env::var_os("USERPROFILE").unwrap_or_default())
             .creation_flags(CREATE_NO_WINDOW.0)
             .stdin(Stdio::piped())
@@ -473,6 +509,20 @@ mod tests {
         ] {
             assert!(!login_url(url));
         }
+    }
+    #[test]
+    fn env_is_independent() {
+        for name in [
+            "Codex_home",
+            "OpenAI_API_KEY",
+            "CODEX_THREAD_ID",
+            "NODE_OPTIONS",
+            "ELECTRON_RUN_AS_NODE",
+            "WEBVIEW2_USER_DATA_FOLDER",
+        ] {
+            assert!(!allowed_env(name))
+        }
+        assert!(allowed_env("USERPROFILE"));
     }
     #[test]
     fn earned_resets_are_separate_from_allowances_and_general_credits() {

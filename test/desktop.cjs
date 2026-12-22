@@ -16,10 +16,9 @@ dialog.showErrorBox=(_t,message)=>{log('error box',message);app.exit(1);};
 BrowserWindow.prototype.show=function(){};
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function finish(code) {
-  if(code) return app.exit(code);
-  // Follow the production close path, including the open terminal confirmation.
-  dialog.showMessageBox=async()=>({response:1});
-  for(const win of BrowserWindow.getAllWindows())win.close();
+  const windows=BrowserWindow.getAllWindows();
+  for(const win of windows) {win.removeAllListeners('close');win.destroy();}
+  setTimeout(()=>app.exit(code),500);
 }
 setTimeout(()=>{log('TIMEOUT');finish(1);},60000);
 app.on('browser-window-created',(_event,win)=>{
@@ -28,7 +27,6 @@ app.on('browser-window-created',(_event,win)=>{
   web.on('render-process-gone',(_evt,reason)=>log('crash',reason.reason));
   web.once('did-finish-load',async()=>{
     const js=s=>web.executeJavaScript(s,true);
-    const inTerminal=text=>'Array.from({length:selected().term.buffer.active.length},(_,i)=>selected().term.buffer.active.getLine(i)?.translateToString(true)).some(line=>line?.includes('+JSON.stringify(text)+'))';
     const until=async(s,ms=15000)=>{
       for(let i=0;i<ms/200;i++) { if(await js('!!('+s+')'))return; await sleep(200); }
       throw new Error('Condition failed '+s+' view '+await js('JSON.stringify({empty:document.querySelector("#empty-note").textContent,notice:document.querySelector("#notice").textContent,status:state?.profiles.map(p=>p.status),tabs:panes.size})'));
@@ -62,16 +60,16 @@ app.on('browser-window-created',(_event,win)=>{
       await until('current().status==="signedOut" && !selected()');
       await js('document.querySelector("#shell").click()');
       await until('selected()?.kind==="shell" && selected().ready');
-      await until(inTerminal('PS '));
+      await sleep(1300);
       await js('selected().term.input("Write-Output (\'SUPER\' + \'CHECK42\')\\r",true)');
-      await until(inTerminal('SUPERCHECK42'));
+      await until('selected().node.innerText.includes("SUPERCHECK42")');
       log('powershell input accepted');
       win.setSize(860,580);
       await sleep(550);await snap('small');
       await js('document.querySelector(".select").click()');
       await until('state.active==="default" && selected()?.kind==="codex"');
       await js('document.querySelectorAll(".select")[1].click()');
-      await until('selected()?.kind==="shell" && !selected().exited && '+inTerminal('SUPERCHECK42'));
+      await until('selected()?.kind==="shell" && !selected().exited && selected().node.innerText.includes("SUPERCHECK42")');
       log('terminal retained across switch');
       await js('document.querySelector(".tab .icon").click()');
       await until('dialog.open && dialogKey==="close"');

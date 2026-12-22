@@ -1,26 +1,15 @@
 # Super Terminal
 
-Super Terminal menjalankan Codex, Antigravity CLI, Claude Code, dan PowerShell dalam tab di Windows x64. Pasang CLI yang ingin Anda gunakan. Antigravity dan Claude Code bisa dibuka tanpa memasang Codex atau masuk ke ChatGPT.
-
-## Mulai memakai Antigravity dan Claude Code
-
-1. Pilih folder kerja. Klik **Antigravity** atau **Claude Code** di layar awal, atau buka panah di samping **+** jika sudah ada tab.
-2. Untuk login pertama, buka menu panah, pilih **Masuk ke Antigravity** atau **Masuk ke Claude Code**, lalu ikuti petunjuk CLI. Setelah verifikasi selesai, klik **+** untuk memulai sesi. Jika CLI sudah masuk atau memakai konfigurasi API, langsung buka tab biasa.
-3. Untuk melanjutkan percakapan terakhir, pilih **Lanjutkan Antigravity** atau **Lanjutkan Claude Code** pada folder kerja yang sesuai. Kedua pilihan menjalankan `--continue`. Ketik `/resume` di dalam tab untuk memilih riwayat lain.
-
-| Terminal | Pintasan | Perintah login | Lokasi bawaan |
-|---|---|---|---|
-| [Antigravity CLI](https://antigravity.google/docs/cli/reference/) | Ctrl+Shift+A | `agy login` | `%LOCALAPPDATA%\agy\bin\agy.exe` |
-| [Claude Code](https://code.claude.com/docs/en/cli-reference) | Ctrl+Shift+K | `claude auth login` | `%USERPROFILE%\.local\bin\claude.exe` |
-| PowerShell | Ctrl+Shift+P | — | Bawaan Windows |
-
-Jika aplikasi tidak menemukan CLI, ikuti panduan instalasi [Antigravity](https://antigravity.google/docs/cli/getting-started/) atau [Claude Code](https://code.claude.com/docs/en/setup). Super Terminal juga mencari berkas `.exe` tersebut di folder absolut pada `PATH`. Buka ulang aplikasi setelah pemasangan.
-
-**Akun dan kuota.** Profil di panel kiri mengelompokkan tab dan mengatur akun Codex. Berpindah profil tidak mengganti akun Google atau Claude. Kedua CLI memakai login, izin dan riwayat masing-masing pada pengguna Windows yang sama. Super Terminal tidak meneruskan pengaturan akses penuh atau `CODEX_HOME` ke keduanya. Untuk melihat pemakaian, ketik `/usage` di tab [Antigravity](https://antigravity.google/docs/cli/reference/) atau [Claude Code](https://code.claude.com/docs/en/commands). Angka di panel kiri hanya berlaku untuk Codex.
-
-**Tab baru.** Klik **+** atau tekan **Ctrl+Shift+T** untuk membuka sesi baru dengan jenis terminal aktif. Saat memilih folder baru dari tab Antigravity atau Claude Code, sesi lama tetap berjalan dan aplikasi membuka tab baru di folder pilihan. Tekan **Ctrl+Tab** untuk berpindah dan **Ctrl+Shift+W** untuk menutup tab.
-
 ## Super Terminal Rust 2.2.0
+
+Di Windows x64, pasang Rust, WebView2 Runtime, Node.js dan Codex CLI. Jalankan perintah berikut dari folder proyek untuk membangun, menguji, dan memasang aplikasi.
+
+```powershell
+npm.cmd ci
+.\scripts\install-rust.ps1 -Run
+```
+
+**Ctrl+Shift+T** membuka Codex hemat dan **Ctrl+Shift+P** membuka PowerShell. Antarmuka memuat xterm.js hanya saat Anda membuka tab pertama. **Ctrl+Shift+B** menyembunyikan atau menampilkan panel akun. Tekan **F1** untuk melihat semua pintasan.
 
 Buka **Super Terminal Rust** dari Desktop atau Start. Versi Windows ini memakai Rust untuk profil, proses Codex, dan terminal ConPTY. WebView2 menampilkan antarmuka dan xterm.js. Panel kiri menampilkan jumlah terminal yang masih berjalan per akun. Tanda centang menandai akun yang sedang ditampilkan.
 
@@ -40,11 +29,11 @@ Versi Rust mengimpor daftar profil satu kali ke `%LOCALAPPDATA%\SuperTerminal\pr
 
 Lihat [hasil audit, pengujian, dan cara membangun versi Rust](AUDIT-RUST.md).
 
-## Super Terminal 1.1.0 dengan Electron
+## Super Terminal 1.0 dengan Electron
 
-Buka **Super Terminal** dari Desktop atau Start. Profil **Utama** mengikuti sesi Codex bawaan di komputer ini. Jika akun Plus aktif, versi Electron membuka Codex otomatis saat pertama kali memilih profil. Gunakan menu panah atau pintasan untuk membuka terminal lain.
+Aplikasi Windows x64 untuk memakai Codex CLI dengan akun ChatGPT Plus. Buka **Super Terminal** dari Desktop atau Start. Profil **Utama** mengikuti sesi Codex bawaan di komputer ini.
 
-## Tambah dan pindah akun Codex
+## Tambah dan pindah akun
 
 1. Klik **Tambah akun** dan beri nama yang mudah dibedakan.
 2. Pilih **Masuk dengan ChatGPT**. Di browser, pilih akun tujuan dan selesaikan verifikasi OpenAI. Edge InPrivate membantu memilih akun berbeda. Jika browser masih memilih akun sebelumnya, gunakan opsi ganti akun di halaman resmi.
@@ -53,7 +42,7 @@ Buka **Super Terminal** dari Desktop atau Start. Profil **Utama** mengikuti sesi
 
 Saat berpindah akun, tab dan proses profil lain tetap berjalan. Status **Aktif** menandai profil yang sedang ditampilkan. **Berjalan** menandai profil lain yang masih punya terminal terbuka. Percakapan dan riwayat tetap di profil asal. Jika dua akun membuka folder kerja yang sama, keduanya bisa mengubah file yang sama.
 
-Menutup aplikasi menghentikan terminal dan menyimpan pilihan profil. Untuk membuka riwayat Codex saat kembali, pilih panah di dekat tombol **+** lalu **Riwayat Codex**.
+Menutup aplikasi menghentikan terminal dan menyimpan pilihan profil. Untuk membuka riwayat saat kembali, pilih panah di dekat tombol **+** lalu **Lanjutkan riwayat**. Tombol folder membuka terminal baru di direktori pilihan.
 
 ## Membaca kuota
 
@@ -74,18 +63,7 @@ Selama aplikasi terbuka, semua profil dicek tiap 3 menit dan setelah Windows ban
 
 ## Pengembangan
 
-Gunakan Windows x64 dan Node.js 22.12 atau lebih baru. Versi CLI yang diuji mencakup Codex 0.179.0, Antigravity 1.6.1 dan Claude Code 2.1.330. Untuk profil ChatGPT gunakan Codex CLI resmi dari npm.
-
-Untuk versi Rust, siapkan Rust x64 dan WebView2 Runtime. Jalankan dari folder proyek.
-
-```powershell
-npm.cmd ci
-.\scripts\install-rust.ps1
-```
-
-Skrip menjalankan tes sebelum memperbarui aplikasi. Untuk menguji kedua CLI asli di profil sementara, gunakan `$env:ST_TEST_AGENTS='1'` lalu jalankan `.\native\target\release\super-terminal.exe --smoke-test` setelah instalasi. Uji ini membuka dua CLI tanpa mengirim prompt. Hapus pengaturan uji dengan `Remove-Item Env:ST_TEST_AGENTS` sesudahnya.
-
-Untuk versi Electron, jalankan perintah berikut.
+Gunakan Windows x64, Node.js 22.12 atau lebih baru, dan Codex CLI resmi yang dipasang lewat npm. Versi Codex yang diuji adalah 0.179.0. Paket yang sudah dipasang memuat runtime Electron sendiri.
 
 ```powershell
 npm.cmd ci
@@ -94,6 +72,6 @@ npm.cmd test
 npm.cmd start
 ```
 
-Jalankan `npm.cmd run test:agents` untuk menguji Antigravity dan Claude Code dengan Codex dinonaktifkan. `npm.cmd run test:desktop` memakai sesi Plus bawaan dan satu profil uji kosong. Lihat hasil uji kedua di `build\desktop.log`. Keduanya tidak mengirim prompt ke model. `npm.cmd run build` membuat folder aplikasi di `build`. Untuk memasang ulang setelah mengubah kode, tutup aplikasi dan jalankan `.\scripts\install.ps1` dari PowerShell.
+Jalankan `npm.cmd run test:desktop` untuk uji integrasi lokal yang memakai sesi Plus bawaan dan satu profil uji kosong. Lihat hasilnya di `build\desktop.log`. Uji ini tidak mengirim prompt ke model. `npm.cmd run build` membuat folder aplikasi di `build`. Untuk memasang ulang setelah mengubah kode, tutup aplikasi dan jalankan `.\scripts\install.ps1` dari PowerShell.
 
 Dokumentasi resmi tersedia di [Autentikasi Codex](https://learn.chatgpt.com/docs/auth), [Codex App Server](https://learn.chatgpt.com/docs/app-server), [perintah CLI](https://learn.chatgpt.com/docs/developer-commands?surface=cli), dan [pengelolaan ChatGPT Plus](https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus).

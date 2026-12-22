@@ -8,6 +8,9 @@ const colors={
   cyan:'#88d7d9',brightCyan:'#a9eced',white:'#e0e4e7',brightWhite:'#fafafa',
   selectionBackground:'#38564b',selectionInactiveBackground:'#293b37'
 };
+const isCodex=kind=>kind==='codex'||kind==='resume';
+const tabName=kind=>kind==='shell'?'PowerShell':kind==='resume'?'Riwayat':'Codex';
+const tabIcon=kind=>kind==='shell'?'terminal':kind==='resume'?'history':'square-terminal';
 const modeName=t=>isCodex(t.kind)?(t.light?'hemat':'lengkap'):'';
 let apiReady=false;
 let runtime;
@@ -35,6 +38,69 @@ function zoom(n) {
   $('#grow').disabled=fontSize===26;
   $('#shrink').disabled=fontSize===10;
   fit();
+}
+function addShortcut(b,key) {
+  const keys=el('span','keys');
+  keys.setAttribute('aria-hidden','true');
+  for(const k of ['Ctrl','Shift',key.toUpperCase()]) keys.append(el('kbd','',k));
+  b.setAttribute('aria-keyshortcuts','Control+Shift+'+key.toUpperCase());
+  b.append(keys);
+}
+function launchAction(name,icon,fn,caption,key) {
+  const b=button('',icon,fn,key?'launch primary':'launch');
+  const text=el('span','launch-text',name);
+  text.append(el('small','',caption));
+  b.append(text);
+  if(key) addShortcut(b,key);
+  else {
+    const arrow=svg('arrow-right');
+    arrow.className='trail';
+    b.append(arrow);
+  }
+  return b;
+}
+addShortcut($('#shell'),'p');
+hint($('#new'),'Buka Codex hemat (Ctrl+Shift+T)');
+function showEmpty() {
+  const empty=$('#empty');
+  empty.hidden=!!selected();
+  if(empty.hidden)return;
+  const p=current(),pending=state.login?.id===p.id;
+  const choices=$('#empty-buttons');
+  const key=JSON.stringify([p.id,p.name,p.status,pending,p.removing]);
+  if(choices.dataset.key===key)return;
+  choices.dataset.key=key;
+  choices.replaceChildren();
+  empty.dataset.status=p.status;
+  $('#shell-buttons').hidden=pending||!!p.removing;
+  let desc;
+  if(p.removing) {
+    desc='Mengeluarkan akun…';
+  } else if(pending) {
+    desc='Selesaikan login ChatGPT di browser.';
+    choices.append(button('Lihat login','log-in',waiting,'btn primary'));
+  } else if(p.status==='ready') {
+    desc='Profil Codex · '+p.name;
+    choices.append(
+      launchAction('Codex hemat','square-terminal',()=>openTab('codex'),'Tanpa server MCP lokal opsional','t'),
+      launchAction('Codex lengkap','terminal',()=>openTab('codex',false),'Semua alat sesuai konfigurasi Codex'),
+      launchAction('Riwayat Codex','history',()=>openTab('resume'),'Lanjutkan percakapan dalam mode hemat')
+    );
+  } else if(p.status==='checking') {
+    desc='Memeriksa akun Codex…';
+  } else if(p.status==='offline') {
+    desc='Akun belum terbaca. Periksa koneksi lalu coba lagi.';
+    choices.append(button('Cek ulang Codex','refresh-cw',()=>api.refresh(p.id)));
+  } else if(p.status==='other') {
+    desc='Codex membutuhkan akun ChatGPT Plus.';
+    choices.append(button('Tambah akun ChatGPT Plus','plus',()=>login()));
+  } else {
+    desc='Masuk dengan ChatGPT Plus untuk memakai Codex.';
+    choices.append(button('Masuk ke Codex','log-in',()=>login(p),'btn primary'));
+  }
+  $('#empty-title').textContent=pending?'Selesaikan login':'Terminal baru';
+  $('#empty-note').textContent=desc;
+  $('#empty-note').title=desc;
 }
 function drawTabs() {
   const tab=selected(),labelCounts={};
@@ -119,7 +185,7 @@ async function openTab(kind,light=isCodex(kind)) {
     term.attachCustomKeyEventHandler(e=>{
       if (e.altKey && !e.ctrlKey && /^[1-9]$/.test(e.key)) return false;
       if (e.ctrlKey && (['Tab','-','=','+','0'].includes(e.key) ||
-        (e.shiftKey && ['t','p','l','b','w','c','v',...agents.map(a=>a.key)].includes(e.key.toLowerCase()))))return false;
+        (e.shiftKey && ['t','p','l','b','w','c','v'].includes(e.key.toLowerCase()))))return false;
       return e.key!=='F1';
     });
     node.addEventListener('contextmenu',e=>{
@@ -203,6 +269,18 @@ $('#refresh').onclick=fire(()=>api.refresh());
 $('#shrink').onclick=()=>zoom(-1);
 $('#grow').onclick=()=>zoom(1);
 $('#zoom').onclick=()=>zoom(0);
+$('#folder').onclick=fire(async()=>{
+  if(await api.folder()) await openTab(current().status==='ready'?'codex':'shell');
+});
+$('#new').onclick=fire(()=>openTab('codex'));
+$('#menu').onclick=()=>popup($('#menu'),[
+  current().status==='ready' && ['Codex hemat','square-terminal',()=>openTab('codex')],
+  current().status==='ready' && ['Codex lengkap','terminal',()=>openTab('codex',false)],
+  current().status==='ready' && ['Riwayat · hemat','history',()=>openTab('resume')],
+  current().status==='ready' && ['Riwayat · lengkap','history',()=>openTab('resume',false)],
+  ['PowerShell','terminal',()=>openTab('shell'),current().status==='ready'?'group-start':''],
+  ['Pilih folder baru','folder-open',()=>$('#folder').click()]
+]);
 $('#shell').onclick=fire(()=>openTab('shell'));
 document.addEventListener('keydown',e=>{
   if (dialog.open || !apiReady || e.isComposing)return;
@@ -218,9 +296,7 @@ document.addEventListener('keydown',e=>{
   if (key==='tab') return run(cycle);
   if(['=','+','-','0'].includes(key))return run(()=>zoom(key==='-'?-1:key==='0'?0:1));
   if (!e.shiftKey)return;
-  const agent=agents.find(a=>a.key===key);
-  if(agent)return run(()=>openTab(agent.kind));
-  const handler={t:newTerminal,p:()=>openTab('shell'),b:toggleSide,l:compare,
+  const handler={t:()=>openTab('codex'),p:()=>openTab('shell'),b:toggleSide,l:compare,
     c:copySelected,v:pasteSelected,w:()=>closeTab(selected())}[key];
   if(handler)run(handler);
 },true);
@@ -232,7 +308,7 @@ document.addEventListener('keydown',e=>{
   state=null;
   onState(data);
   api.ready();
-  if(init.smoke)window.runSmokeTest(init.smokeAgents);
+  if(init.smoke)window.runSmokeTest();
 })().catch(e=>{
   $('#empty-title').textContent='Aplikasi belum siap';
   $('#empty-note').textContent=e.message;

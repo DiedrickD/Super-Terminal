@@ -1,5 +1,5 @@
 'use strict';
-window.runSmokeTest=async(testAgents)=>{
+window.runSmokeTest=async()=>{
   const delay=ms=>new Promise(ok=>setTimeout(ok,ms));
   const report={pass:false};
   let step='initialize';
@@ -52,45 +52,15 @@ window.runSmokeTest=async(testAgents)=>{
     report.resetUsage=true;
     onState(original);
     report.autoStart=false;
-    step='independent agent choices';
-    $('#menu').click();
-    for(const {kind,name} of agents){
-      if(!document.querySelector('#agent-buttons [data-kind="'+kind+'"]')||
-         !pop.textContent.includes('Lanjutkan '+name)||!pop.textContent.includes('Masuk ke '+name))throw new Error('missing '+name);
-    }
-    pop.hidden=true;
-    // Optional real CLI check. Do not submit input or log terminal contents.
-    if(testAgents) {
-      report.agents=[];
-      for(const {kind,name} of agents) {
-        step='start '+name;
-        $('#agent-buttons [data-kind="'+kind+'"]').click();
-        await until('render '+name,()=>{
-          const tab=selected();
-          if(tab?.exited)throw new Error('CLI exited');
-          if(tab?.kind!==kind||tab.opening||current().running!==1)return false;
-          const buffer=tab.term.buffer.active;
-          for(let n=0;n<buffer.length;n++)if(buffer.getLine(n)?.translateToString(true).trim().length>=5)return true;
-          return false;
-        },10000);
-        await delay(900);
-        const tab=selected();
-        if(tab.exited||!$('#access').hidden||!$('#version').hidden||
-           $('#identity').textContent!==name||!$('#capacity').textContent.includes('/usage')||
-           tab.light||newKind()!==kind||!$('.tab.on').textContent.includes(name))throw new Error('agent tab');
-        await switchTo(other);
-        await switchTo('default');
-        if(selected()!==tab||tab.exited)throw new Error('agent tab lost');
-        await api.close(tab.id);
-        dispose(tab);
-        await until('stop '+name,()=>!current().running&&!selected());
-        report.agents.push(name);
-      }
-    }
+    step='deferred terminal';
+    if(window.Terminal || window.FitAddon || runtime)throw new Error('eager terminal');
+    if(!$('#shell') || $('#shell').disabled)throw new Error('PowerShell unavailable');
+    report.lazyTerminal=true;
     step='open shell';
     const start=performance.now();
     await openTab('shell');
     const t=selected();
+    if(!window.Terminal || !t?.ready)throw new Error('runtime load');
     function has(needle){
       const b=t.term.buffer.active;
       for(let n=0;n<b.length;n++)if(b.getLine(n)?.translateToString(true).includes(needle))return true;

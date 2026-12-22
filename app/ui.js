@@ -169,11 +169,9 @@ function links(type) {
 function help() {
   const body=modal('Super Terminal');
   paragraph(body,'Pilih akun di panel kiri untuk berpindah. Tab akun sebelumnya terus berjalan selama jendela terbuka. File di folder yang sama bisa diubah oleh kedua akun.');
-  paragraph(body,'Tombol + memulai sesi baru sesuai tab aktif. Klik panah di samping + untuk memilih terminal, masuk ke akun Google atau Claude, atau melanjutkan sesi terakhir.');
-  paragraph(body,'Panel kiri menampilkan kuota Codex dalam WIB. Antigravity dan Claude Code memakai login dan izin masing-masing. Ketik /usage di tabnya untuk melihat pemakaian.');
+  paragraph(body,'Kuota yang ditampilkan adalah sisa pemakaian Codex. Waktu reset menggunakan WIB. Klik ↻ untuk mengecek ulang semua akun.');
   const keys=[
-    ['Terminal baru','Ctrl + Shift + T'],...agents.map(a=>['Buka '+a.name,shortcut(a)]),
-    ['Buka PowerShell','Ctrl + Shift + P'],
+    ['Buka Codex','Ctrl + Shift + T'],['Buka PowerShell','Ctrl + Shift + P'],
     ['Tampilkan panel akun','Ctrl + Shift + B'],['Pilih akun','Alt + 1 … 9'],
     ['Bandingkan kuota','Ctrl + Shift + L'],['Tab berikutnya','Ctrl + Tab'],['Salin / tempel','Ctrl + Shift + C / V'],
     ['Ubah ukuran tulisan','Ctrl + − / +'],['Tutup tab','Ctrl + Shift + W']
@@ -223,7 +221,7 @@ function profileCard(p,index) {
   text.append(row,email);person.append(av,text);select.append(person);
   const more=hint(button('','ellipsis',()=>popup(more,[
     ['Pengaturan akun','settings-2',()=>edit(p)],
-    p.status!=='missing' && !p.busy && ['Perbarui kuota','refresh-cw',()=>api.refresh(p.id)],
+    !p.busy && ['Perbarui kuota','refresh-cw',()=>api.refresh(p.id)],
     p.status==='signedOut' && ['Login ulang','log-in',()=>login(p)],
     p.id!=='default' && !p.busy && ['Keluarkan akun','log-out',()=>remove(p),'danger']
   ]),'icon ctrl'),'Menu '+p.name);
@@ -253,8 +251,6 @@ function profileCard(p,index) {
   } else if (p.status==='other') {
     msg='Akun ini tidak terdeteksi sebagai ChatGPT Plus.';
     if (p.id!=='default') {action='Ganti login';fn=()=>login(p);}
-  } else if (p.status==='missing') {
-    msg='Pasang Codex CLI untuk memakai akun ChatGPT.';
   } else if (p.status==='offline') {action='Coba lagi';fn=()=>api.refresh(p.id);}
   if (msg) select.append(el('span','note',msg));
   if (p.error) select.append(el('span','note',p.checked?'Refresh gagal. Data terakhir ditampilkan.':p.error));
@@ -276,12 +272,7 @@ function drawAccounts() {
   const busy=state.profiles.some(p=>p.busy&&state.login?.id!==p.id);
   $('#count').textContent=state.profiles.length;
   $('#refresh').classList.toggle('busy',busy);
-  const missing=current().status==='missing';
-  $('#refresh').disabled=busy||missing;
-  if(missing) {
-    $('#sync span').textContent='Codex CLI belum terpasang';
-    $('#sync').title='Antigravity dan Claude Code tetap tersedia.';
-  }
+  $('#refresh').disabled=busy;
   $('#add').replaceChildren(svg(state.login?'log-in':'plus'),state.login?'Lihat login':'Tambah akun');
   if(dialog.open && dialogKey==='compare') drawComparison();
 }
@@ -331,7 +322,8 @@ function drawStatus() {
   $('#folder span').textContent=state.folder.split(/[\\/]/).filter(Boolean).pop()||state.folder;
   $('#folder').title='Folder terminal baru · '+state.folder;
   const cap=$('#capacity');
-  if (updateLauncher(p,tab,codexVersion) && p.limits) {
+  cap.replaceChildren();
+  if (p.limits) {
     for(const [key,label] of [['five','5 jam'],['week','Mingguan']]) {
       const w=p.limits[key];
       cap.append(el('span',severity(w),label+' '+percent(w)));

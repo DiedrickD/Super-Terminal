@@ -182,11 +182,10 @@ function help() {
   const body=modal('Super Terminal');
   paragraph(body,'Pilih akun untuk melihat kuota. Tab yang sudah dibuka tetap berjalan saat Anda berpindah akun. Tutup tab untuk membebaskan RAM. Login dan riwayat tetap tersimpan.');
   paragraph(body,'Codex hemat melewati alat MCP lokal opsional. Pilih Codex lengkap di menu terminal untuk memuat semua alat.');
-  paragraph(body,'Tombol + memulai sesi baru sesuai tab aktif. Klik panah di samping + untuk memilih terminal, masuk ke akun Google atau Claude, atau melanjutkan sesi terakhir.');
-  paragraph(body,'Panel kiri menampilkan kuota Codex dalam WIB. Antigravity dan Claude Code memakai login dan izin masing-masing. Ketik /usage di tabnya untuk melihat pemakaian.');
+  paragraph(body,'Tombol + membuka Codex hemat. Klik panah di samping + untuk memilih mode, melanjutkan riwayat, atau membuka PowerShell. Waktu reset kuota memakai WIB.');
   paragraph(body,'Waktu di bawah setiap bar menunjukkan reset otomatis. Jika ada reset manual tersimpan, ketik /usage di tab Codex akun itu untuk memeriksa syarat dan masa berlakunya.');
   const keys=[
-    ['Terminal baru','Ctrl + Shift + T'],...agents.map(a=>['Buka '+a.name,shortcut(a)]),
+    ['Codex hemat','Ctrl + Shift + T'],
     ['Buka PowerShell','Ctrl + Shift + P'],
     ['Tampilkan panel akun','Ctrl + Shift + B'],['Pilih akun','Alt + 1 … 9'],
     ['Bandingkan kuota','Ctrl + Shift + L'],['Tab berikutnya','Ctrl + Tab'],['Salin / tempel','Ctrl + Shift + C / V'],
@@ -263,11 +262,11 @@ function profileCard(p,index,now) {
   const select=button('','',()=>p.draft?waiting():switchTo(p.id),'select');
   select.disabled=p.removing;
   select.setAttribute('aria-pressed',String(active));
-  select.title=(active?'Aktif':'Pilih akun')+(index<9?' · Alt+'+(index+1):'');
+  select.title=p.name+(index<9?' · Alt+'+(index+1):'');
   const person=el('span','person');
   const initials=p.name.split(/\s+/).slice(0,2).map(w=>Array.from(w)[0]).join('').toUpperCase();
   const av=el('span','avatar',initials);
-  if(active) av.append(svg('check'));
+  av.append(svg('check'));
   const text=el('span','person-text'),row=el('span','name-row');
   row.append(el('span','name',p.name));
   if(p.plan==='plus') row.append(el('span','plan','Plus'));
@@ -338,16 +337,23 @@ function drawAccounts() {
     const change=Math.min(...[five?.reset,week?.reset,resets?.expiresAt,
       resets?.expiresAt-expiryGraceMs,resets && p.checked+freshnessMs].filter(t=>t>now));
     next=Math.min(next,change);
-    const key=JSON.stringify([p,state.active===p.id,state.login?.id===p.id,index,change]);
+    const key=JSON.stringify([p,state.login?.id===p.id,index,change]);
     const old=list.children[index];
-    if(old?.renderKey===key)return;
+    if(old?.renderKey===key) {
+      const active=p.id===state.active;
+      if(old.classList.contains('selected')!==active) {
+        old.classList.toggle('selected',active);
+        old.querySelector('.select').setAttribute('aria-pressed',String(active));
+      }
+      return;
+    }
     const card=profileCard(p,index,now);
     card.renderKey=key;
     if(old)old.replaceWith(card);else list.append(card);
   });
   clearTimeout(resetTimer);
   if(next<Infinity)resetTimer=setTimeout(drawAccounts,Math.max(1,Math.min(next-Date.now(),2147483647)));
-  if(id) {
+  if(id && !before.isConnected) {
     const card=Array.from(list.children).find(c=>c.dataset.id===id);
     card?.querySelector(before.classList.contains('ctrl')?'.ctrl':'.select')?.focus({preventScroll:true});
   }
@@ -359,7 +365,8 @@ function drawAccounts() {
   $('#sync').classList.toggle('on',total>0);
   $('#refresh').classList.toggle('busy',busy);
   $('#refresh').disabled=busy||current().status==='missing';
-  $('#add').replaceChildren(svg(state.login?'log-in':'plus'),state.login?'Lihat login':'Tambah akun');
+  const add=$('#add'),label=state.login?'Lihat login':'Tambah akun';
+  if(add.textContent!==label)add.replaceChildren(svg(state.login?'log-in':'plus'),label);
   if(dialog.open && dialogKey==='compare') drawComparison();
 }
 function compare() {
@@ -415,7 +422,16 @@ function drawStatus() {
   $('#folder span').textContent=state.folder.split(/[\\/]/).filter(Boolean).pop()||state.folder;
   $('#folder').title='Folder terminal baru · '+state.folder;
   const cap=$('#capacity');
-  if (updateLauncher(p,tab,state.version) && p.limits) {
+  const locked=p.removing || state.login?.id===p.id;
+  $('#new').disabled=locked || p.status!=='ready';
+  for(const id of ['menu','folder','shell']) $('#'+id).disabled=locked;
+  const showCodex=tab ? isCodex(tab.kind) : p.status==='ready';
+  $('#access').hidden=!showCodex;
+  $('#version').hidden=!showCodex;
+  $('#version').textContent=state.version?'Codex '+state.version:'Codex';
+  cap.replaceChildren();
+  cap.title='';
+  if (showCodex && p.limits) {
     if(p.checked)cap.append(el('span','', 'Dicek '+clock(p.checked)+' WIB'));
     const end=p.manualDate?Date.parse(p.manualDate):p.period;
     if(end)cap.append(el('span','', 'Akhir periode '+date(end,true)));

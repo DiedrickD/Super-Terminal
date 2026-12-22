@@ -2,7 +2,6 @@
 mod codex;
 mod core;
 mod desktop;
-mod launcher;
 mod pty;
 mod store;
 use anyhow::{Context, Result};
@@ -35,7 +34,7 @@ fn start(smoke: bool, begin: Instant) -> Result<()> {
         )?;
     }
     let store = store::Store::load(base, &user)?;
-    desktop::run(store, codex::find().ok(), smoke, begin)
+    desktop::run(store, codex::find()?, smoke, begin)
 }
 fn main() {
     let begin = Instant::now();

@@ -398,7 +398,7 @@ fn load_terminal(web: &ICoreWebView2, sink: &Sink, id: u64) {
     }
 }
 
-pub fn run(store: Store, bin: Option<PathBuf>, smoke: bool, start: Instant) -> Result<()> {
+pub fn run(store: Store, bin: PathBuf, smoke: bool, start: Instant) -> Result<()> {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

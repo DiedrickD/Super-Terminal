@@ -18,7 +18,7 @@ try {
     }
     $shortcut.TargetPath = $exe
     $shortcut.WorkingDirectory = $env:USERPROFILE
-    $shortcut.Description = 'Super Terminal untuk Codex, Antigravity dan Claude Code'
+    $shortcut.Description = 'Terminal Codex untuk akun ChatGPT Plus'
     $shortcut.IconLocation = "$exe,0"
     $shortcut.Save()
     Write-Output $name

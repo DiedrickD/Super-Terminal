@@ -1,7 +1,7 @@
 const {Resvg}=require('@resvg/resvg-js');
 const fs=require('node:fs');
 const dir=require('node:path').resolve(__dirname,'..','app');
-const names=['orbit','code-xml','arrow-up-right','calendar-days','check','chevron-down','circle-alert','circle-check','clock-3',
+const names=['arrow-up-right','calendar-days','check','chevron-down','circle-alert','circle-check','clock-3',
   'copy','ellipsis','external-link','folder','folder-open','history','keyboard','log-in','log-out','panel-left',
   'plus','refresh-cw','shield-alert','square-terminal','terminal','user-round','x','zoom-in','minus','arrow-right',
   'chevron-right','monitor','settings-2','rotate-cw','triangle-alert','info','circle-help','list-restart','maximize','minimize'];

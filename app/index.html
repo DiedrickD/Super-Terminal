@@ -11,7 +11,6 @@
   <script defer src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
   <script defer src="icons.js"></script>
   <script defer src="ui.js"></script>
-  <script defer src="launchers.js"></script>
   <script defer src="terminal.js"></script>
 </head>
 <body>
@@ -19,7 +18,7 @@
   <div class="brand"><img alt="" src="logo.svg" width="25" height="25">Super Terminal</div>
   <button id="folder" class="subtle" title="Pilih folder untuk terminal baru"><i data-i="folder"></i><span></span><i data-i="chevron-down"></i></button>
   <div class="push"></div>
-  <button class="access" id="access" hidden title="Codex bisa mengubah file dan menjalankan perintah tanpa meminta izin"><i data-i="shield-alert"></i>Codex · Akses penuh</button>
+  <button class="access" id="access" title="Codex bisa mengubah file dan menjalankan perintah tanpa meminta izin"><i data-i="shield-alert"></i>Akses penuh</button>
   <button id="guide" class="icon" title="Pintasan dan panduan (F1)" aria-label="Pintasan dan panduan"><i data-i="keyboard"></i></button>
 </header>
 <div class="work">
@@ -43,7 +42,7 @@
     <div class="strip">
       <button id="sidebar" class="icon" aria-label="Tampilkan atau sembunyikan akun" title="Panel akun (Ctrl+Shift+B)"><i data-i="panel-left"></i></button>
       <div id="tabs" aria-label="Tab terminal"></div>
-      <button class="icon" id="new" aria-label="Terminal baru" title="Terminal baru (Ctrl+Shift+T)"><i data-i="plus"></i></button>
+      <button class="icon" id="new" aria-label="Buka Codex" title="Buka Codex (Ctrl+Shift+T)"><i data-i="plus"></i></button>
       <button class="icon" id="menu" title="Pilihan terminal" aria-label="Pilihan terminal"><i data-i="chevron-down"></i></button>
       <div class="push"></div>
       <button id="shell" class="subtle" title="Buka PowerShell (Ctrl+Shift+P)"><i data-i="terminal"></i>PowerShell</button>
@@ -58,7 +57,6 @@
         <h2 id="empty-title">Memeriksa akun…</h2>
         <p id="empty-note">Menghubungkan ke Codex di komputer ini.</p>
         <div id="empty-buttons"></div>
-        <div id="agent-buttons"></div>
       </div>
     </div>
   </main>

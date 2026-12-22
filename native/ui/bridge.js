@@ -20,7 +20,7 @@
     if(data.error)p.reject(new Error(data.error));
     else p.resolve(data.value);
   });
-  const desk={lightMode:true,listen:(name,fn)=>listeners.set(name,fn)};
+  const desk={listen:(name,fn)=>listeners.set(name,fn)};
   desk.loadTerminal=()=>call('loadTerminal');
   for(const name of ['state','refresh','choose','edit','login','cancel','remove','folder','billing','usage','open','close']){
     desk[name]=arg=>call(name,arg);
