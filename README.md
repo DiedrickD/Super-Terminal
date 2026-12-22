@@ -1,8 +1,10 @@
 # Super Terminal
 
-## Super Terminal Rust 2.2.0
+## Super Terminal Rust 2.2.1
 
-Di Windows x64, pasang Rust, WebView2 Runtime, Node.js dan Codex CLI. Jalankan perintah berikut dari folder proyek untuk membangun, menguji, dan memasang aplikasi.
+Untuk memakai paket Windows x64 dari [GitHub Releases](https://github.com/DiedrickD/Super-Terminal/releases), ekstrak seluruh isi ZIP lalu buka **Super Terminal Rust.exe**. Biarkan `WebView2Loader.dll` di folder yang sama. Aplikasi memerlukan WebView2 Runtime dan Codex CLI.
+
+Untuk membangun dari kode sumber, siapkan juga Rust dan Node.js. Jalankan perintah berikut dari folder proyek untuk membangun, menguji, dan memasang aplikasi.
 
 ```powershell
 npm.cmd ci
@@ -47,6 +49,10 @@ Menutup aplikasi menghentikan terminal dan menyimpan pilihan profil. Untuk membu
 ## Membaca kuota
 
 Persentase menunjukkan sisa kuota Codex untuk rentang 5 jam dan mingguan yang dikembalikan server. Jadwal reset memakai WIB. Tanda — berarti rentang atau data belum tersedia. Status pembatasan dari server tetap berlaku. Aplikasi tidak memindahkan penggunaan antarprofil, membeli kredit, atau melakukan reset otomatis.
+
+Di **Super Terminal Rust**, lihat waktu reset otomatis di bawah setiap bilah kuota. Saat waktu itu lewat atau reset manual kedaluwarsa, aplikasi meminta data baru untuk akun tersebut. Buka **Bandingkan kuota** dengan **Ctrl+Shift+L** untuk melihat semua akun sekaligus.
+
+Jika akun Plus punya reset manual, panel akun menampilkan jumlahnya dan waktu kedaluwarsa terdekat jika tersedia. **Bisa reset** berarti salah satu kuota tersisa di bawah 80%, atau di bawah 100% dalam 48 jam terakhir sebelum reset kedaluwarsa. **Reset tersimpan** berarti aplikasi belum bisa memastikan syarat itu terpenuhi. Ketik `/usage` di tab Codex akun tersebut untuk memeriksa dan mengonfirmasi pemakaian sesuai [panduan reset OpenAI](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex). Melihat panel tidak memakai jatah reset.
 
 Selama aplikasi terbuka, semua profil dicek tiap 3 menit dan setelah Windows bangun. Tombol ↻ meminta pengecekan segera. Jika jaringan gagal, periksa waktu data terakhir. Codex mengelola sesi login dan penyegarannya. Saat autentikasi gagal, aplikasi meminta penyegaran resmi sekali lagi. Bila OpenAI mencabut sesi atau meminta verifikasi, selesaikan login ulang untuk profil tersebut.
 

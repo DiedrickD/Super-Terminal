@@ -31,23 +31,40 @@ window.runSmokeTest=async()=>{
     }});
     const usable=sample(79,2,now+72*hour);
     const saved={...sample(80,1,now+72*hour),id:other,name:ready[1].name};
+    const limited=sample(0,1,now+hour);
+    limited.limits.blocked=true;
+    const elapsed=sample(0,1,null);
+    elapsed.limits.five.reset=now;
     for(const [p,expected] of [
-      [usable,true],[saved,false],[sample(100,1,now+hour),false],
+      [usable,true],[saved,false],[limited,true],[elapsed,false],[sample(100,1,now+hour),false],
       [sample(99,1,now+48*hour),true],[sample(99,1,now+48*hour+1),false],
       [sample(0,0,null),false],[sample(79,2,null),true],[sample(20,1,now),false],
-      [{...usable,error:'offline'},false],[{...usable,checked:now-6*60000},false],
+      [{...usable,error:'offline'},false],[{...usable,checked:now-5*60000},false],
+      [{...usable,status:'signedOut'},false],[{...usable,plan:'unknown'},false],
       [{...usable,limits:{...usable.limits,resets:null}},false],
       [{...usable,limits:{...usable.limits,five:null,week:{remaining:1}}},true]
     ])if(!!manualReset(p,now)?.usable!==expected)throw new Error('wrong eligibility');
+    if(scheduledReset(elapsed.limits.five,now)!=='Menunggu data'||scheduledReset(null,now)!=='—'||
+       scheduledReset({reset:Date.UTC(2026,11,31,17,5)},0)!=='1 Jan 00:05')throw new Error('reset schedule in WIB');
     onState({...original,profiles:[usable,saved],active:'default'});
     const resetTimes=[...document.querySelectorAll('#accounts .reset')];
+    const badge=$('#accounts .selected .manual-reset.usable');
     if(resetTimes.length!==4||resetTimes.some(t=>!t.getClientRects().length||t.scrollWidth>t.clientWidth+1)||
-      !$('#accounts .selected .manual-reset.usable')||!$('#accounts .profile:not(.selected) .manual-reset:not(.usable)'))
+      !badge?.textContent.includes('Bisa reset (2)')||!badge.textContent.includes(clock(usable.limits.resets.expiresAt))||
+      !$('#accounts .profile:not(.selected) .manual-reset:not(.usable)'))
       throw new Error('missing schedules or manual status');
     compare();
     if(!$('#body .manual-reset.usable')||!$('#body').textContent.includes('Reset manual'))throw new Error('comparison');
-    dialog.close();
+    onState({...original,profiles:[sample(99,1,now+48*hour+60000),saved],active:'default'});
+    drawAccounts(now+60000);
+    if(!$('#accounts .selected .manual-reset.usable')||!$('#body .is-active .manual-reset.usable'))
+      throw new Error('expiry window did not update');
+    drawAccounts(now+freshnessMs);
+    if($('#accounts .manual-reset')||$('#body .manual-reset'))throw new Error('old reset still visible');
     onState({...original,profiles:[sample(0,0,null),{...saved,error:'offline'}],active:'default'});
+    if($('#body .manual-reset')||$('#body .is-active .reset-none')?.textContent!=='Tidak ada'||
+       $('#body .compare-row:not(.is-active) .reset-none')?.textContent!=='—')throw new Error('zero or unavailable resets');
+    dialog.close();
     if($('#accounts .manual-reset')||panes.size)throw new Error('stale reset or unintended tab');
     report.resetUsage=true;
     onState(original);
