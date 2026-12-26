@@ -567,6 +567,10 @@ impl Engine {
                 self.notice("Akun terhubung.");
             }
             let mut info = info;
+            if provider == Provider::Claude && info["limits"].is_object() {
+                let limits = info["limits"].take();
+                self.keep_quota(id.clone(), info["email"].clone(), limits);
+            }
             if provider == Provider::Codex
                 && let Ok(home) = self.store.home(&id)
             {
@@ -882,10 +886,14 @@ impl Engine {
     }
     /// `/clear` in Claude starts a new conversation in the same terminal.
     fn claude_quota(&mut self, id: &str, limits: Value) {
-        let Some(id) = self.tabs.get(id).map(|t| t.profile.clone()) else {
-            return;
-        };
-        let entry = json!({"email":self.news.get(&id).map(|v| v["email"].clone()),"limits":limits});
+        if let Some(tab) = self.tabs.get(id) {
+            let (id, email) = (tab.profile.clone(), self.news.get(&tab.profile));
+            let email = email.map_or(Value::Null, |v| v["email"].clone());
+            self.keep_quota(id, email, limits);
+        }
+    }
+    fn keep_quota(&mut self, id: String, email: Value, limits: Value) {
+        let entry = json!({"email":email,"limits":limits});
         if entry["email"].as_str().is_none_or(str::is_empty) || self.quota.get(&id) == Some(&entry)
         {
             return;

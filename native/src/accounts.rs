@@ -6,13 +6,15 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
-    io::{Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     os::windows::process::CommandExt,
     path::Path,
     process::{Command, Stdio},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
 fn run(
@@ -76,6 +78,83 @@ fn claude_status(ok: bool, text: &str) -> Result<Value> {
         "checked":now()
     }))
 }
+fn claude_limits(v: &Value) -> Option<Value> {
+    let window = |name: &str| {
+        let w = &v["rate_limits"][name];
+        let used = w["utilization_precise"]
+            .as_f64()
+            .or(w["utilization"].as_f64())?;
+        let reset = w["resets_at"]
+            .as_str()
+            .and_then(|t| OffsetDateTime::parse(t, &Rfc3339).ok())
+            .map(|t| t.unix_timestamp() * 1000);
+        Some(json!({"remaining":(100.0 - used).clamp(0.0, 100.0),"reset":reset}))
+    };
+    let (five, week) = (window("five_hour"), window("seven_day"));
+    (five.is_some() || week.is_some()).then(|| json!({"five":five,"week":week}))
+}
+/// Asks Claude Code for the plan allowance. No prompt is sent, so this uses none of it.
+fn claude_usage(exe: &Path, home: &Path, own: bool, cancel: &Cancel) -> Option<Value> {
+    let kind = Kind::Agent(Agent::Claude, Action::Start);
+    let mut child = Command::new(exe)
+        .args([
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+        ])
+        // Without the user's settings, no hooks, plugins or MCP servers start.
+        .args([
+            "--verbose",
+            "--no-session-persistence",
+            "--strict-mcp-config",
+        ])
+        .args(["--setting-sources", ""])
+        .env_clear()
+        .envs(launcher::environment(kind, None, home, own))
+        // The user allowed this one request. Everything else optional stays off.
+        .env_remove("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")
+        .env("DISABLE_TELEMETRY", "1")
+        .env("DISABLE_ERROR_REPORTING", "1")
+        .env("DISABLE_AUTOUPDATER", "1")
+        .current_dir(std::env::temp_dir())
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut input = child.stdin.take()?;
+    let out = BufReader::new(child.stdout.take()?);
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        for line in out.lines().map_while(Result::ok) {
+            if let Ok(v) = serde_json::from_str::<Value>(&line)
+                && v["response"]["request_id"] == "usage"
+            {
+                let _ = tx.send(claude_limits(&v["response"]["response"]));
+                break;
+            }
+        }
+    });
+    for (id, ask) in [("start", "initialize"), ("usage", "get_usage")] {
+        let request = json!({"type":"control_request","request_id":id,"request":{"subtype":ask}});
+        let _ = writeln!(input, "{request}");
+    }
+    let start = Instant::now();
+    let found = loop {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(found) => break found,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break None,
+            Err(_) if cancel.stopped() || start.elapsed() > Duration::from_secs(15) => break None,
+            Err(_) => (),
+        }
+    };
+    let _ = child.kill();
+    let _ = child.wait();
+    found
+}
 pub fn check(agent: Agent, home: &Path, own: bool, cancel: Cancel) -> Result<Value> {
     let Ok(exe) = agent.find() else {
         return Ok(json!({"status":"missing"}));
@@ -95,7 +174,13 @@ pub fn check(agent: Agent, home: &Path, own: bool, cancel: Cancel) -> Result<Val
                 None,
                 &cancel,
             )?;
-            claude_status(ok, &text)
+            let mut info = claude_status(ok, &text)?;
+            if info["status"] == "ready"
+                && let Some(limits) = claude_usage(&exe, home, own, &cancel)
+            {
+                info["limits"] = limits;
+            }
+            Ok(info)
         }
         Agent::Antigravity => {
             let (ok, _) = run(&exe, kind, home, own, &["login", "--status"], None, &cancel)?;
@@ -193,5 +278,28 @@ mod tests {
         for key in ["", "pendek", "sk-valid-length-but\nnewline"] {
             assert!(codex_key(Path::new("absent.exe"), Path::new("."), false, key).is_err());
         }
+    }
+    #[test]
+    fn claude_allowance_becomes_what_is_left() {
+        let read = claude_limits(&json!({"rate_limits":{
+            "five_hour":{"utilization":97,"utilization_precise":96.5,"resets_at":"2026-12-26T18:00:00+00:00"},
+            "seven_day":{"utilization":13,"resets_at":null}}}))
+        .unwrap();
+        assert_eq!(
+            read["five"],
+            json!({"remaining":3.5,"reset":1798308000000_u64})
+        );
+        assert_eq!(read["week"]["remaining"], 87.0);
+        assert!(claude_limits(&json!({"rate_limits":null})).is_none());
+    }
+    #[test]
+    #[ignore = "Asks the signed-in Claude Code for its allowance"]
+    fn live_claude_allowance() {
+        let user = std::path::PathBuf::from(std::env::var_os("USERPROFILE").unwrap());
+        let start = Instant::now();
+        let exe = Agent::Claude.find().unwrap();
+        let found = claude_usage(&exe, &user.join(".claude"), false, &Cancel::default());
+        println!("{:?} {found:?}", start.elapsed());
+        assert!(found.is_some());
     }
 }

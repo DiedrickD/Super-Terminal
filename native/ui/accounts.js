@@ -219,7 +219,7 @@ function accountRow(p,n,now) {
   }
   b.setAttribute('aria-pressed',String(state.last===p.id));
   const resets=[['5 jam',p.limits?.five],['Mingguan',p.limits?.week]].filter(([,w])=>w?.reset).map(([k,w])=>k+' reset '+date(w.reset)+' '+clock(w.reset));
-  b.title=[name+(n<9?' (Alt+'+(n+1)+')':''),p.email,...resets,...lines,p.checked&&'Dicek '+clock(p.checked),p.provider==='claude'&&p.limits&&'Kuota dibaca saat Claude terakhir menjawab di aplikasi ini',p.error,
+  b.title=[name+(n<9?' (Alt+'+(n+1)+')':''),p.email,...resets,...lines,p.checked&&'Dicek '+clock(p.checked),p.provider==='claude'&&p.limits&&p.error,
     signedOut(p)?'Klik untuk masuk':tabs.length?'Klik: buka terminal terakhirnya':'Klik: buka terminal baru'].filter(Boolean).join('\n');
   row.oncontextmenu=e=>{e.preventDefault();accountMenu(p,row);};
   row.append(b);

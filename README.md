@@ -2,7 +2,7 @@
 
 Satu jendela untuk semua pekerjaan Codex, Claude Code dan Antigravity CLI di Windows x64: apa yang sedang berjalan, apa yang menunggu kamu, dan apa yang sudah selesai.
 
-## Super Terminal Rust 3.4.1
+## Super Terminal Rust 3.4.2
 
 Panduan bergambar: [docs/Panduan-Super-Terminal.pdf](docs/Panduan-Super-Terminal.pdf). Teknologi dan hasil ukurnya: [docs/Teknologi-Super-Terminal.pdf](docs/Teknologi-Super-Terminal.pdf)
 
@@ -52,7 +52,7 @@ Satu akun Claude Code atau Codex menulis judul, proyek, status dan posisi setiap
 
 ### Akun
 
-Akun yang sudah masuk terlihat di panel kiri. Akun Codex dan Claude juga menampilkan sisa kuota 5 jam dan mingguan serta waktu reset. Akun Codex menambahkan akhir periode dan jumlah reset tersimpan (↻). Kuota Claude dibaca dari status line Claude Code, jadi baru diperbarui setelah Claude menjawab di aplikasi ini, dan tidak muncul kalau kamu memakai status line sendiri.
+Akun yang sudah masuk terlihat di panel kiri. Akun Codex dan Claude juga menampilkan sisa kuota 5 jam dan mingguan serta waktu reset. Akun Codex menambahkan akhir periode dan jumlah reset tersimpan (↻). Kuota Claude ditanyakan ke Claude Code setiap 3 menit tanpa mengirim prompt. Cek ini tetap jalan walau `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` aktif, dengan telemetri dan laporan error dimatikan.
 
 - **Klik akun** menampilkan terminal terakhirnya, atau membuka yang baru kalau belum ada.
 - **Tombol +** di baris akun selalu membuka terminal baru.
