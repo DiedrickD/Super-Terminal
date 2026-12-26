@@ -5,8 +5,6 @@ use crate::{
     launcher::{self, Kind},
 };
 use anyhow::{Context, Result, ensure};
-use base64::{Engine, engine::general_purpose::STANDARD};
-use serde_json::json;
 use std::{
     env,
     ffi::OsStr,
@@ -431,10 +429,7 @@ pub fn open(req: Request, events: Sender<Event>, sink: Sink) -> Result<Tab> {
             if n == 0 || credits.recv().is_err() {
                 break;
             }
-            if !sink.event(
-                "output",
-                json!({"id":id,"bytes":STANDARD.encode(&bytes[..n])}),
-            ) {
+            if !sink.output(&id, &bytes[..n]) {
                 break;
             }
         }
@@ -489,6 +484,7 @@ pub fn open(req: Request, events: Sender<Event>, sink: Sink) -> Result<Tab> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::{Engine, engine::general_purpose::STANDARD};
     /// Output of a real shell, answered like a renderer that never falls behind.
     struct Shell {
         tab: Tab,
@@ -516,6 +512,7 @@ mod tests {
                     fresh: false,
                     prompt: None,
                     packets: None,
+                    extra: "",
                     own_login: false,
                     api: false,
                     skip: &[],
@@ -550,7 +547,7 @@ mod tests {
                     panic!("{text} missing, {} bytes: {tail}", self.seen.len());
                 };
                 let bytes = STANDARD
-                    .decode(frame["value"]["bytes"].as_str().unwrap())
+                    .decode(frame["value"]["text"].as_str().unwrap())
                     .unwrap();
                 for (query, answer) in [(&b"\x1b[6n"[..], "\x1b[1;1R"), (b"\x1b[c", "\x1b[?61;4c")]
                 {
@@ -663,7 +660,7 @@ mod tests {
         while start.elapsed() < Duration::from_secs(25) {
             if let Ok(frame) = rx.recv_timeout(Duration::from_millis(100)) {
                 let bytes = STANDARD
-                    .decode(frame["value"]["bytes"].as_str().unwrap())
+                    .decode(frame["value"]["text"].as_str().unwrap())
                     .unwrap();
                 if bytes.windows(4).any(|w| w == b"\x1b[6n") {
                     tab.input("\x1b[1;1R".into());

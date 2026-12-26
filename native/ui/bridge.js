@@ -9,7 +9,20 @@
     pending.set(id,{resolve,reject});
     post(method,data,id);
   });
+  let ring;
+  // Terminal output arrives in shared memory. Its first bytes tell the app which slots are in use.
+  channel.addEventListener('sharedbufferreceived',e=>{
+    ring=new Uint8Array(e.getBuffer());
+    post('ring');
+  });
+  const bytes=({slot,at,size,text})=>{
+    if(slot===undefined)return Uint8Array.fromBase64(text);
+    const copy=ring.slice(at,at+size);
+    Atomics.store(ring,slot,0);
+    return copy;
+  };
   channel.addEventListener('message',({data})=>{
+    if (data.event==='output') data.value.bytes=bytes(data.value);
     if (data.event) {
       listeners.get(data.event)?.(data.value);
       return;
@@ -21,7 +34,15 @@
     else p.resolve(data.value);
   });
   const desk={lightMode:true,listen:(name,fn)=>listeners.set(name,fn)};
-  desk.loadTerminal=()=>call('loadTerminal');
+  // A script with an address of its own is compiled once and then loaded from the code cache.
+  const file=document.currentScript.dataset.terminal;
+  desk.loadTerminal=()=>new Promise(resolve=>{
+    const script=document.createElement('script');
+    script.src=file;
+    script.onload=()=>resolve(Boolean(window.Terminal&&window.FitAddon?.FitAddon));
+    script.onerror=()=>resolve(false);
+    document.head.append(script);
+  });
   for(const name of ['state','work','history','choose','useFolder','mark','rename','configure','refresh','edit','login','cancel','remove','folder','addAccount','keyLogin','billing','usage','open','close','proof','proofFolder','proofPdf']){
     desk[name]=arg=>call(name,arg);
   }
