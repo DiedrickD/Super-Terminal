@@ -12,21 +12,30 @@ use std::{
     ffi::OsStr,
     fs::File,
     io::{Read, Write},
-    mem::size_of,
+    mem::{size_of, transmute},
     os::windows::{
         ffi::OsStrExt,
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
     path::{Path, PathBuf},
-    sync::mpsc::{self, Sender, SyncSender},
+    sync::{
+        OnceLock,
+        mpsc::{self, Sender, SyncSender},
+    },
     thread,
 };
 use windows::{
     Win32::{
         Foundation::HANDLE,
-        System::{Console::*, JobObjects::*, Pipes::CreatePipe, Threading::*},
+        System::{
+            Console::*,
+            JobObjects::*,
+            LibraryLoader::{GetProcAddress, LoadLibraryW},
+            Pipes::CreatePipe,
+            Threading::*,
+        },
     },
-    core::{HSTRING, PWSTR},
+    core::{HRESULT, HSTRING, PWSTR, s},
 };
 
 /// Every agent opened here works without permission prompts, as the user asked.
@@ -85,10 +94,77 @@ fn size(cols: u64, rows: u64) -> COORD {
     }
 }
 
-struct Console(HPCON);
+type Create = unsafe extern "system" fn(COORD, HANDLE, HANDLE, u32, *mut HPCON) -> HRESULT;
+type Resize = unsafe extern "system" fn(HPCON, COORD) -> HRESULT;
+type Close = unsafe extern "system" fn(HPCON);
+/// Count emoji and combined letters like the terminal view does.
+const GRAPHEMES: u32 = 0x8;
+/// A newer Microsoft console host than the one in Windows, when it is installed next to the app.
+struct Host {
+    create: Create,
+    resize: Resize,
+    close: Close,
+}
+impl Host {
+    fn load(dir: &Path) -> Option<Self> {
+        let dll = dir.join("conpty.dll");
+        if !dll.is_file() || !dir.join("OpenConsole.exe").is_file() {
+            return None;
+        }
+        unsafe {
+            let lib = LoadLibraryW(&HSTRING::from(dll.as_path())).ok()?;
+            Some(Self {
+                create: transmute::<_, Create>(GetProcAddress(
+                    lib,
+                    s!("ConptyCreatePseudoConsole"),
+                )?),
+                resize: transmute::<_, Resize>(GetProcAddress(
+                    lib,
+                    s!("ConptyResizePseudoConsole"),
+                )?),
+                close: transmute::<_, Close>(GetProcAddress(lib, s!("ConptyClosePseudoConsole"))?),
+            })
+        }
+    }
+    fn get() -> Option<&'static Self> {
+        static HOST: OnceLock<Option<Host>> = OnceLock::new();
+        HOST.get_or_init(|| {
+            #[cfg(test)]
+            let dir = env::var_os("ST_CONPTY").map(PathBuf::from);
+            #[cfg(not(test))]
+            let dir = env::current_exe().ok()?.parent().map(|d| d.join("conpty"));
+            Self::load(&dir?)
+        })
+        .as_ref()
+    }
+}
+
+struct Console(HPCON, Option<&'static Host>);
+impl Console {
+    fn new(size: COORD, input: HANDLE, output: HANDLE) -> Result<Self> {
+        if let Some(host) = Host::get() {
+            let mut console = HPCON::default();
+            let made = unsafe { (host.create)(size, input, output, GRAPHEMES, &mut console) };
+            if made.is_ok() {
+                return Ok(Self(console, Some(host)));
+            }
+        }
+        let console = unsafe { CreatePseudoConsole(size, input, output, 0)? };
+        Ok(Self(console, None))
+    }
+    fn resize(&self, size: COORD) {
+        let _ = match self.1 {
+            Some(host) => unsafe { (host.resize)(self.0, size).ok() },
+            None => unsafe { ResizePseudoConsole(self.0, size) },
+        };
+    }
+}
 impl Drop for Console {
     fn drop(&mut self) {
-        unsafe { ClosePseudoConsole(self.0) }
+        match self.1 {
+            Some(host) => unsafe { (host.close)(self.0) },
+            None => unsafe { ClosePseudoConsole(self.0) },
+        }
     }
 }
 
@@ -332,9 +408,7 @@ pub fn open(req: Request, events: Sender<Event>, sink: Sink) -> Result<Tab> {
     };
     let (read_in, mut write_in) = pipe()?;
     let (mut read_out, write_out) = pipe()?;
-    let console = Console(unsafe {
-        CreatePseudoConsole(size(req.cols, req.rows), raw(&read_in), raw(&write_out), 0)?
-    });
+    let console = Console::new(size(req.cols, req.rows), raw(&read_in), raw(&write_out))?;
     drop((read_in, write_out));
     let job = job()?;
     let process = spawn(&console, &job, &req, &exe, &args)
@@ -373,7 +447,7 @@ pub fn open(req: Request, events: Sender<Event>, sink: Sink) -> Result<Tab> {
                 }
                 Action::Size(dim) => {
                     if let Some(console) = weak.upgrade() {
-                        let _ = unsafe { ResizePseudoConsole(console.0, dim) };
+                        console.resize(dim);
                     }
                 }
             }
@@ -410,6 +484,130 @@ pub fn open(req: Request, events: Sender<Event>, sink: Sink) -> Result<Tab> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Output of a real shell, answered like a renderer that never falls behind.
+    struct Shell {
+        tab: Tab,
+        rx: mpsc::Receiver<serde_json::Value>,
+        seen: Vec<u8>,
+        chunks: usize,
+        _events: mpsc::Receiver<Event>,
+    }
+    impl Shell {
+        fn start() -> Self {
+            let (sink, rx) = Sink::capture();
+            let (tx, events) = mpsc::channel();
+            let dir = env::temp_dir();
+            let tab = open(
+                Request {
+                    profile: "test".into(),
+                    id: "test".into(),
+                    dir: &dir,
+                    bin: None,
+                    home: &dir,
+                    kind: Kind::Shell,
+                    token: None,
+                    project: String::new(),
+                    session: None,
+                    fresh: false,
+                    prompt: None,
+                    packets: None,
+                    own_login: false,
+                    api: false,
+                    skip: &[],
+                    model: "",
+                    cols: 110,
+                    rows: 32,
+                },
+                tx,
+                sink,
+            )
+            .unwrap();
+            let mut shell = Self {
+                tab,
+                rx,
+                seen: vec![],
+                chunks: 0,
+                _events: events,
+            };
+            shell.until("PS ");
+            shell
+        }
+        fn until(&mut self, text: &str) -> std::time::Duration {
+            use std::time::{Duration, Instant};
+            let start = Instant::now();
+            self.seen.clear();
+            self.chunks = 0;
+            loop {
+                let Ok(frame) = self.rx.recv_timeout(Duration::from_secs(8)) else {
+                    let seen = String::from_utf8_lossy(&self.seen).replace('\x1b', "~");
+                    let tail: String = seen.chars().rev().take(1500).collect();
+                    let tail: String = tail.chars().rev().collect();
+                    panic!("{text} missing, {} bytes: {tail}", self.seen.len());
+                };
+                let bytes = STANDARD
+                    .decode(frame["value"]["bytes"].as_str().unwrap())
+                    .unwrap();
+                for (query, answer) in [(&b"\x1b[6n"[..], "\x1b[1;1R"), (b"\x1b[c", "\x1b[?61;4c")]
+                {
+                    if bytes.windows(query.len()).any(|w| w == query) {
+                        self.tab.input(answer.into());
+                    }
+                }
+                self.chunks += 1;
+                let count = bytes.len();
+                self.seen.extend(bytes);
+                let _ = self.tab.ack.try_send(());
+                let from = self.seen.len().saturating_sub(count + text.len());
+                if self.seen[from..]
+                    .windows(text.len())
+                    .any(|w| w == text.as_bytes())
+                {
+                    return start.elapsed();
+                }
+            }
+        }
+    }
+    #[test]
+    #[ignore = "Measures the console host for about ten seconds"]
+    fn measure_console_host() {
+        let file = env::temp_dir().join("st-burst.txt");
+        let line = "\x1b[32m+\x1b[0m const kota = useFilter(\"kota\", daftarKota) // baris panjang untuk uji keluaran\r\n";
+        std::fs::write(&file, line.repeat(20_000)).unwrap();
+        let mut shell = Shell::start();
+        println!("bundled host: {}", Host::get().is_some());
+        for _ in 0..3 {
+            shell.tab.input(format!(
+                "cmd /c type \"{}\"; Write-Output ('SELE'+'SAI')\r",
+                file.display()
+            ));
+            let time = shell.until("SELESAI");
+            println!(
+                "burst {} KB in {} ms, {} chunks",
+                shell.seen.len() / 1024,
+                time.as_millis(),
+                shell.chunks
+            );
+        }
+        let mut echo: Vec<_> = (0..40)
+            .map(|n| {
+                shell.tab.input(["q", "z"][n % 2].into());
+                shell.until(["q", "z"][n % 2]).as_micros()
+            })
+            .collect();
+        echo.sort();
+        println!("echo median {} us, p95 {} us", echo[20], echo[37]);
+        shell.tab.input("\x1b".into());
+        shell.tab.input("[Console]::OutputEncoding=[Text.Encoding]::UTF8; $e=[string][char]27; $f=[char]::ConvertFromUtf32(0x1F468)+[char]0x200D+[char]::ConvertFromUtf32(0x1F469); [Console]::Write($e+'[?2026h'+$f+[char]0x4E2D+'e'+[char]0x301+$e+'[?2026l'+$e+'[4:3m'+$e+']8;;x:y'+$e+[char]92+'z'+$e+'[0m'+('AK'+'HIR'))\r".into());
+        shell.until("AKHIR");
+        let text = String::from_utf8_lossy(&shell.seen).replace('\x1b', "~");
+        println!("{}", &text[text.len().saturating_sub(260)..]);
+        shell.tab.input("cls; [Console]::Write([char]::ConvertFromUtf32(0x2705)+[char]0x26A0+[char]0xFE0F+$f+[char]0x4E2D); $x=[Console]::CursorLeft; ''\r".into());
+        shell.tab.input("''; 'LE'+'BAR '+$x+'O'+'K.'\r".into());
+        shell.until("OK.");
+        let text = String::from_utf8_lossy(&shell.seen).into_owned();
+        println!("{}", &text[text.find("LEBAR ").unwrap()..]);
+        let _ = std::fs::remove_file(file);
+    }
     // Explicit opt-in for measuring a live CLI without sending a prompt or logging terminal content.
     #[test]
     #[ignore = "Starts Codex for 25 seconds with the selected CODEX_HOME"]

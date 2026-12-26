@@ -69,6 +69,18 @@ try {
         if ($live) {throw 'WebView2Loader.dll perlu diperbarui saat semua jendela Rust ditutup.'}
         Copy-Item -LiteralPath $dll.FullName -Destination $destination -Force
     }
+    # Newer console host: faster typing and no torn frames. Windows' own is the fallback.
+    try {
+        $source = & (Join-Path $PSScriptRoot 'conpty.ps1')
+        $console = Join-Path $destination 'conpty'
+        New-Item -ItemType Directory -Path $console -Force | Out-Null
+        foreach ($file in Get-ChildItem -LiteralPath $source -File) {
+            $target = Join-Path $console $file.Name
+            if (-not (Test-Path -LiteralPath $target) -or (Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
+                Copy-Item -LiteralPath $file.FullName -Destination $target -Force
+            }
+        }
+    } catch {Write-Warning "Konsol Microsoft terbaru tidak terpasang, memakai bawaan Windows. $($_.Exception.Message)"}
     $next = Join-Path $destination ("update-" + [guid]::NewGuid().ToString() + ".exe")
     Copy-Item -LiteralPath $build -Destination $next
     & '..\node_modules\rcedit\bin\rcedit-x64.exe' $next --set-icon '..\app\logo.ico' --set-version-string ProductName 'Super Terminal Rust' --set-version-string FileDescription 'Super Terminal Rust' --set-file-version $version --set-product-version $version
@@ -98,10 +110,11 @@ try {
     if ($live) {Write-Output "Versi $version siap saat aplikasi dibuka ulang. Sesi berjalan tetap aktif."}
     $licenses = Join-Path $destination 'licenses'
     New-Item -ItemType Directory -Path $licenses -Force | Out-Null
-    foreach($package in '@xterm/xterm','@xterm/addon-fit','@xterm/addon-webgl','lucide-static','@fontsource-variable/inter','@fontsource/jetbrains-mono') {
+    foreach($package in '@xterm/xterm','@xterm/addon-fit','@xterm/addon-webgl','@xterm/addon-unicode-graphemes','lucide-static','@fontsource-variable/inter','@fontsource/jetbrains-mono') {
         $notice = Join-Path $licenses (($package -replace '/','-')+'.txt')
         Copy-Item -LiteralPath "..\node_modules\$package\LICENSE" -Destination $notice -Force
     }
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'conpty-LICENSE.txt') -Destination (Join-Path $licenses 'Microsoft-ConPTY.txt') -Force
     $shell = New-Object -ComObject WScript.Shell
     # The old read-only preview refuses login and profile changes. Redirect its
     # original desktop shortcut without stopping any terminals still using it.

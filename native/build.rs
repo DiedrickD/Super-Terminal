@@ -16,6 +16,7 @@ fn main() {
         read("../node_modules/@xterm/xterm/lib/xterm.js"),
         read("../node_modules/@xterm/addon-fit/lib/addon-fit.js"),
         read("../node_modules/@xterm/addon-webgl/lib/addon-webgl.js"),
+        read("../node_modules/@xterm/addon-unicode-graphemes/lib/addon-unicode-graphemes.js"),
         "Boolean(window.Terminal && window.FitAddon?.FitAddon)".to_owned(),
     ]
     .join("\n;\n");
