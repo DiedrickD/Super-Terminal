@@ -8,7 +8,7 @@ use std::{
     os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
 };
-use time::{Date, macros::format_description};
+use time::{Date, UtcOffset, macros::format_description};
 use uuid::Uuid;
 
 #[derive(Clone, Serialize, Deserialize, Default)]
@@ -38,6 +38,8 @@ pub struct Config {
     pub claude: String,
     /// Windows notifications for finished work and questions.
     pub alerts: bool,
+    /// Work that was last active before this day is not reported as blocked.
+    pub blocked_since: String,
     /// Account that writes recaps. Unset until the user decides, empty when off.
     pub writer: Option<String>,
     pub writer_model: String,
@@ -57,6 +59,7 @@ impl Default for Config {
             active: String::new(),
             claude: String::new(),
             alerts: true,
+            blocked_since: "2026-12-20".into(),
             writer: None,
             writer_model: String::new(),
             tools: false,
@@ -86,6 +89,15 @@ pub fn label(val: &str) -> String {
         .collect::<String>()
         .trim()
         .to_owned()
+}
+/// Start of a day on this computer, in milliseconds. An empty date means no limit.
+pub fn day_start(date: &str) -> u64 {
+    let Ok(day) = Date::parse(date, format_description!("[year]-[month]-[day]")) else {
+        return 0;
+    };
+    let start = day.midnight();
+    let zone = UtcOffset::local_offset_at(start.assume_utc()).unwrap_or(UtcOffset::UTC);
+    (start.assume_offset(zone).unix_timestamp().max(0) * 1000) as u64
 }
 pub fn valid_date(s: &str) -> bool {
     s.is_empty()
@@ -308,6 +320,11 @@ pub mod tests {
     fn dates_and_labels() {
         assert!(valid_date("2028-02-29"));
         assert!(!valid_date("2027-02-29"));
+        let day = day_start("2026-12-20");
+        assert_eq!(day_start("2026-12-21") - day, 86_400_000);
+        let utc = 1_797_724_800_000u64; // 2026-12-20 00:00 UTC
+        assert!(day.abs_diff(utc) <= 14 * 3_600_000);
+        assert_eq!(day_start(""), 0);
         assert_eq!(label("  A\nk\u{202e}un  "), "Akun");
     }
     #[test]

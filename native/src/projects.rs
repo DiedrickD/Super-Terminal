@@ -48,6 +48,8 @@ pub struct Work {
     book: Book,
     guesses: HashMap<PathBuf, Option<PathBuf>>,
     pub sessions: Vec<Session>,
+    /// Conversations last active before this moment are not reported as blocked.
+    pub since: u64,
     broken: bool,
 }
 
@@ -142,6 +144,7 @@ impl Work {
             user: user.into(),
             guesses: HashMap::new(),
             sessions: vec![],
+            since: 0,
         }
     }
     fn save(&self) -> Result<()> {
@@ -223,6 +226,13 @@ impl Work {
             .get(&s.key())
             .map_or_else(|| clip(&recap::build(s).task, 90), |e| e.title.clone())
     }
+    pub fn counts(&self, s: &Session) -> bool {
+        s.at >= self.since
+    }
+    /// What the last answer names as a blocker, unless the work is too old to report.
+    pub fn blocker(&self, s: &Session) -> Option<String> {
+        recap::blocker(s).filter(|_| self.counts(s))
+    }
     /// Position and next step, from the model when it saw the latest turn.
     pub fn position(&self, s: &Session, digest: &Digest) -> (String, String, String, bool) {
         if let Some(e) = digest.get(&s.key())
@@ -230,13 +240,19 @@ impl Work {
         {
             // Older recaps never looked for blockers.
             let stuck = e.rev < digest::REV && recap::blocker(s).is_some();
-            let status = if stuck { "blocked" } else { &e.status };
+            let status = match if stuck { "blocked" } else { &e.status } {
+                "blocked" if !self.counts(s) => "open",
+                status => status,
+            };
             return (status.into(), e.now.clone(), e.next.clone(), true);
         }
         let r = recap::build(s);
         let status = match s.answered {
             false => "open",
-            true if recap::blocker(s).is_some() => "blocked",
+            true if recap::blocker(s).is_some() => match self.counts(s) {
+                true => "blocked",
+                false => "open",
+            },
             true if r.next.ends_with('?') => "waiting",
             true => "done",
         };
@@ -251,12 +267,14 @@ impl Work {
                 let key = s.key();
                 let (mut status, now, next, fresh) = self.position(s, digest);
                 let entry = digest.get(&key).filter(|_| fresh);
+                // Too old to report as blocked, so its request is not shown either.
+                let entry = entry.filter(|e| e.blocker.is_empty() || self.counts(s));
                 let blocker = match entry.map(|e| e.blocker.clone()) {
                     Some(text) if !text.is_empty() => text,
                     _ if status == "blocked" => recap::blocker(s).unwrap_or_default(),
                     _ => String::new(),
                 };
-                let ask = digest.get(&key).filter(|_| fresh).map_or("", |e| &e.ask);
+                let ask = entry.map_or("", |e| &e.ask);
                 let mark = self.book.marks.get(&key);
                 let mark = mark.filter(|m| m.print == digest::print(s));
                 if let Some(m) = mark {
@@ -720,6 +738,32 @@ mod tests {
         w.update(next);
         assert_eq!(w.state(&g)["rows"][0]["status"], "waiting");
         assert_eq!(w.state(&g)["rows"][0]["fresh"], false);
+        let mut stuck = list[1].clone();
+        stuck.answer = "Query siap. Saya belum punya akses ke Teleport.".into();
+        let mut known = list[2].clone();
+        known.answer = "Beres, tetapi repo menolak.".into();
+        g.put(
+            known.key(),
+            digest::Entry {
+                print: digest::print(&known),
+                title: "Rilis".into(),
+                status: "blocked".into(),
+                blocker: "Repo menolak akses".into(),
+                ask: "Minta akses repo".into(),
+                level: "tinggi".into(),
+                rev: digest::REV,
+                ..Default::default()
+            },
+        );
+        w.update(vec![stuck.clone(), known.clone()]);
+        assert_eq!(w.blocked(&g).len(), 2);
+        // Before the chosen day nothing is blocked, and it does not turn into done.
+        w.since = stuck.at.max(known.at) + 1;
+        assert!(w.blocked(&g).is_empty() && w.blocker(&stuck).is_none());
+        for row in w.state(&g)["rows"].as_array().unwrap() {
+            assert_eq!(row["status"], "open");
+            assert_eq!([&row["blocker"], &row["ask"], &row["level"]], ["", "", ""]);
+        }
         w.inherit("claude:baru", "Toko Maju");
         w.touch(&user);
         assert_eq!(w.folders(), [user]);
