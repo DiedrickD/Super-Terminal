@@ -1,6 +1,6 @@
 'use strict';
 // One list for every conversation. A row opens details, and details have one main button.
-let work={rows:[],folders:[]}, loaded=false, query='', filter='', picked='', choiceOf={};
+let work={rows:[],folders:[]}, loaded=false, query='', filter='', only='', picked='', choiceOf={};
 const open=new Set(), closed=new Map(), starting=new Set();
 const groups=[['block','Terblokir',30],['need','Butuh kamu',12],['new','Hasil baru',8],['run','Berjalan',20],['open','Belum selesai',6],['done','Selesai',5],['chat','Obrolan',5]];
 const rowOf=key=>work.rows.find(r=>r.key===key);
@@ -33,6 +33,7 @@ function standing(r) {
 const rank=r=>({tinggi:0,sedang:1,rendah:2})[r.level]??1;
 const levelName={tinggi:'Penting',sedang:'',rendah:'Tidak mendesak'};
 const blocked=()=>work.rows.filter(r=>standing(r)[0]==='block');
+const inProject=r=>!filter||(filter==='chat'?r.status==='chat':filter==='Lainnya'?(!r.project||r.project==='Lainnya')&&r.status!=='chat':r.project===filter);
 function matches(r) {
   const text=[r.blocker,r.ask,r.title,r.project,r.prompt,r.now,r.next,r.folder].join(' ').toLowerCase();
   return query.toLowerCase().split(/\s+/).every(w=>text.includes(w));
@@ -41,20 +42,25 @@ function drawChips(room=4) {
   const last=new Map();
   for(const r of work.rows)if(r.project&&r.project!=='Lainnya'&&r.status!=='chat'&&!last.has(r.project))last.set(r.project,r.at);
   const names=[...last.keys()],shown=names.slice(0,room);
-  if(filter&&!['chat','Lainnya','block'].includes(filter)&&!shown.includes(filter)&&names.includes(filter))shown[Math.max(0,room-1)]=filter;
+  if(filter&&!['chat','Lainnya'].includes(filter)&&!shown.includes(filter)&&names.includes(filter))shown[Math.max(0,room-1)]=filter;
   const rest=names.filter(n=>!shown.includes(n));
-  const chip=(id,text)=>{
-    const b=button(text,'',()=>{filter=id;open.clear();drawWork();},'chip');
-    b.setAttribute('aria-pressed',String(filter===id));
+  const chip=(text,on,run,cls='')=>{
+    const b=button(text,'',()=>{run();open.clear();drawWork();},'chip '+cls);
+    b.setAttribute('aria-pressed',String(on));
     return b;
+  };
+  // What waits for the user narrows the chosen project. A second click clears it.
+  const here=work.rows.filter(inProject),waits=(kind,name,cls,extra=0)=>{
+    const count=here.filter(r=>standing(r)[0]===kind).length+extra;
+    return count||only===kind?[chip(name+' '+count,only===kind,()=>{only=only===kind?'':kind;},cls)]:[];
   };
   const more=button('Lainnya','chevron-down',()=>popup(more,[...rest,'Lainnya','chat'].map(id=>
     [id==='chat'?'Obrolan':id==='Lainnya'?'Tanpa proyek':id,'',()=>{filter=id;open.clear();drawWork();}])),'chip');
   more.setAttribute('aria-pressed',String(['chat','Lainnya'].includes(filter)));
   if(filter==='chat')more.firstChild.nextSibling.textContent='Obrolan';
-  const box=$('#chips'),stuck=blocked().length,jam=stuck||filter==='block'?[chip('block','Terblokir '+stuck)]:[];
-  jam[0]?.classList.add('stuck');
-  box.replaceChildren(chip('','Semua'),...jam,...shown.map(n=>chip(n,n)),more);
+  const box=$('#chips');
+  box.replaceChildren(chip('Semua',!filter&&!only,()=>{filter=only='';}),...waits('block','Terblokir','stuck'),...waits('need','Butuh kamu','wait',filter?0:accountAlerts().length),
+    ...shown.map(n=>chip(n,filter===n,()=>{filter=filter===n?'':n;})),more);
   // Whole names only: what does not fit moves into the menu.
   if(room>1&&box.scrollWidth>box.clientWidth)drawChips(room-1);
 }
@@ -93,8 +99,7 @@ function drawWork() {
   const chip=[...$('#chips').children].indexOf(document.activeElement);
   drawChips();
   if(chip>=0)$('#chips').children[Math.min(chip,$('#chips').childElementCount-1)]?.focus();
-  const rows=work.rows.filter(r=>query?matches(r):true).filter(r=>
-    filter==='chat'?r.status==='chat':filter==='block'?standing(r)[0]==='block':!filter?true:filter==='Lainnya'?(!r.project||r.project==='Lainnya')&&r.status!=='chat':r.project===filter);
+  const rows=work.rows.filter(r=>(!query||matches(r))&&inProject(r));
   const parts=new Map(groups.map(g=>[g[0],[]]));
   for(const r of rows) {
     const [kind,label]=standing(r);
@@ -106,17 +111,18 @@ function drawWork() {
   const list=$('#list'),nodes=[];
   const alerts=query||filter?[]:accountAlerts();
   for(const [kind,name,limit] of groups) {
+    if(only&&kind!==only)continue;
     const all=parts.get(kind),extra=kind==='need'?alerts:[];
     if(!all.length&&!extra.length)continue;
     const head=el('h2','',name);
     head.append(el('span','',all.length+extra.length));
-    const full=query||open.has(kind);
+    const full=query||only||open.has(kind);
     nodes.push(head,...extra.map(alertRow),...(full?all:all.slice(0,limit)).map(a=>workRow(...a)));
     if(!full&&all.length>limit)nodes.push(button('Tampilkan '+(all.length-limit)+' lagi','',()=>{open.add(kind);drawWork();},'link more'));
   }
   if(!nodes.length) {
-    const p=el('p','empty',!loaded?'Membaca riwayat…':query||filter?'Tidak ditemukan. ':'Belum ada pekerjaan. Klik akun di kiri untuk mulai.');
-    if(loaded&&(query||filter))p.append(button('Hapus filter','',()=>{query=filter='';$('#search').value='';drawWork();},'link'));
+    const p=el('p','empty',!loaded?'Membaca riwayat…':only&&!query?(only==='block'?'Tidak ada yang terblokir. ':'Tidak ada yang menunggu kamu. '):query||filter?'Tidak ditemukan. ':'Belum ada pekerjaan. Klik akun di kiri untuk mulai.');
+    if(loaded&&(query||filter||only))p.append(button('Hapus filter','',()=>{query=filter=only='';$('#search').value='';drawWork();},'link'));
     nodes.push(p);
   }
   const focus=document.activeElement?.closest?.('.row')?.dataset.key,top=list.scrollTop;
@@ -154,7 +160,7 @@ function drawDetail() {
   const pane=$('#detail'),r=rowOf(picked);
   if(!r) {
     document.body.classList.remove('reading');
-    const list=filter&&!['chat','block'].includes(filter)?work.rows.filter(r=>(named(r)||'Lainnya')===filter):[];
+    const list=filter&&filter!=='chat'?work.rows.filter(r=>(named(r)||'Lainnya')===filter):[];
     const key='idle'+!work.rows.length+JSON.stringify(list.map(r=>[r.key,r.next,standing(r)]));
     if(pane.dataset.key!==key) {
       pane.dataset.key=key;

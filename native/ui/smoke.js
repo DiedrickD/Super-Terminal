@@ -57,6 +57,8 @@ window.runSmokeTest=async testAgents=>{
     must(document.querySelectorAll('.row.open').length===11,'group expansion');
     await pressText($('#chips'),'Laporan');
     must(document.querySelectorAll('.row').length===1,'project filter');
+    only='need';drawWork();
+    must([...document.querySelectorAll('.row')].every(r=>r.classList.contains('need')),'waiting filter inside a project');
     await pressText($('#chips'),'Semua');
     $('#search').value='sapaan UNIK';$('#search').oninput({target:$('#search')});
     must(headings()==='Obrolan','search');

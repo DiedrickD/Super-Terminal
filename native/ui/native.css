@@ -118,6 +118,8 @@ i svg {width:16px;height:16px;stroke-width:1.8}
 .badge.stuck {background:var(--bad)}
 .badge+.badge {margin-left:0}
 .chip.stuck {color:var(--bad)}
+.chip.wait {color:var(--need)}
+.chip.wait[aria-pressed=true] {color:#1d1508;background:var(--need);border-color:var(--need)}
 .chip.stuck[aria-pressed=true] {color:#1f0d0b;background:var(--bad);border-color:var(--bad)}
 #detail .brief h3.stuck,#detail .needs.block h3:first-child {color:var(--bad)}
 .needs {margin:14px 0 4px}
