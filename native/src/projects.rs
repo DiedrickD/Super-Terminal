@@ -10,13 +10,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use std::{
+    cell::RefCell,
     collections::{BTreeMap, HashMap, HashSet},
     fs,
     io::Read,
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::mpsc,
+    sync::{Arc, mpsc},
     thread,
     time::Duration,
 };
@@ -42,7 +43,10 @@ struct Book {
     renamed: BTreeMap<String, String>,
     folders: Vec<PathBuf>,
 }
+type Facts = (recap::Recap, Option<String>);
+type Stamp = (u64, usize, usize, usize);
 pub struct Work {
+    facts: RefCell<HashMap<String, (Stamp, Arc<Facts>)>>,
     file: PathBuf,
     user: PathBuf,
     book: Book,
@@ -137,6 +141,7 @@ impl Work {
         let (data, locked) = store::read_file(&file);
         let book = data.as_ref().map(|s| serde_json::from_slice(s));
         Self {
+            facts: RefCell::default(),
             // Never overwrite a file this version could not read.
             broken: locked || matches!(book, Some(Err(_))),
             book: book.and_then(Result::ok).unwrap_or_default(),
@@ -224,14 +229,27 @@ impl Work {
     pub fn title(&self, s: &Session, digest: &Digest) -> String {
         digest
             .get(&s.key())
-            .map_or_else(|| clip(&recap::build(s).task, 90), |e| e.title.clone())
+            .map_or_else(|| clip(&self.facts(s).0.task, 90), |e| e.title.clone())
+    }
+    /// Reading an answer for its position and blocker is only needed once per change.
+    fn facts(&self, s: &Session) -> Arc<Facts> {
+        let stamp = (s.at, s.answer.len(), s.prompts.len(), s.recap.len());
+        let mut known = self.facts.borrow_mut();
+        match known.get(&s.key()) {
+            Some((at, facts)) if *at == stamp => facts.clone(),
+            _ => {
+                let facts = Arc::new((recap::build(s), recap::blocker(s)));
+                known.insert(s.key(), (stamp, facts.clone()));
+                facts
+            }
+        }
     }
     pub fn counts(&self, s: &Session) -> bool {
         s.at >= self.since
     }
     /// What the last answer names as a blocker, unless the work is too old to report.
     pub fn blocker(&self, s: &Session) -> Option<String> {
-        recap::blocker(s).filter(|_| self.counts(s))
+        self.facts(s).1.clone().filter(|_| self.counts(s))
     }
     /// Position and next step, from the model when it saw the latest turn.
     pub fn position(&self, s: &Session, digest: &Digest) -> (String, String, String, bool) {
@@ -239,24 +257,25 @@ impl Work {
             && e.print == digest::print(s)
         {
             // Older recaps never looked for blockers.
-            let stuck = e.rev < digest::REV && recap::blocker(s).is_some();
+            let stuck = e.rev < digest::REV && self.facts(s).1.is_some();
             let status = match if stuck { "blocked" } else { &e.status } {
                 "blocked" if !self.counts(s) => "open",
                 status => status,
             };
             return (status.into(), e.now.clone(), e.next.clone(), true);
         }
-        let r = recap::build(s);
+        let facts = self.facts(s);
+        let r = &facts.0;
         let status = match s.answered {
             false => "open",
-            true if recap::blocker(s).is_some() => match self.counts(s) {
+            true if self.facts(s).1.is_some() => match self.counts(s) {
                 true => "blocked",
                 false => "open",
             },
             true if r.next.ends_with('?') => "waiting",
             true => "done",
         };
-        (status.into(), r.now, r.next, false)
+        (status.into(), r.now.clone(), r.next.clone(), false)
     }
     pub fn state(&self, digest: &Digest) -> Value {
         let mut gone: HashMap<&Path, bool> = HashMap::new();
@@ -271,7 +290,7 @@ impl Work {
                 let entry = entry.filter(|e| e.blocker.is_empty() || self.counts(s));
                 let blocker = match entry.map(|e| e.blocker.clone()) {
                     Some(text) if !text.is_empty() => text,
-                    _ if status == "blocked" => recap::blocker(s).unwrap_or_default(),
+                    _ if status == "blocked" => self.facts(s).1.clone().unwrap_or_default(),
                     _ => String::new(),
                 };
                 let ask = entry.map_or("", |e| &e.ask);
@@ -312,7 +331,7 @@ impl Work {
                 let text = entry
                     .map(|e| e.blocker.clone())
                     .filter(|t| !t.is_empty())
-                    .or_else(|| recap::blocker(s))
+                    .or_else(|| self.facts(s).1.clone())
                     .unwrap_or_default();
                 (rank, s.at, self.project(s, digest), text)
             })

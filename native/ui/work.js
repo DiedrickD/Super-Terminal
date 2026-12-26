@@ -34,10 +34,32 @@ const rank=r=>({tinggi:0,sedang:1,rendah:2})[r.level]??1;
 const levelName={tinggi:'Penting',sedang:'',rendah:'Tidak mendesak'};
 const blocked=()=>work.rows.filter(r=>standing(r)[0]==='block');
 const inProject=r=>!filter||(filter==='chat'?r.status==='chat':filter==='Lainnya'?(!r.project||r.project==='Lainnya')&&r.status!=='chat':r.project===filter);
-function matches(r) {
-  const text=[r.blocker,r.ask,r.title,r.project,r.prompt,r.now,r.next,r.folder].join(' ').toLowerCase();
-  return query.toLowerCase().split(/\s+/).every(w=>text.includes(w));
+/** Whether `word` is the start of `text` with at most `limit` typos: a wrong, missing, extra or swapped letter. */
+function near(word,text,limit) {
+  let old=[],row=Array.from({length:word.length+1},(_,i)=>i);
+  for(let j=1;j<=Math.min(text.length,word.length+limit);j++) {
+    const next=[j];
+    for(let i=1;i<=word.length;i++) {
+      next[i]=Math.min(row[i]+1,next[i-1]+1,row[i-1]+(word[i-1]!==text[j-1]));
+      if(i>1&&j>1&&word[i-1]===text[j-2]&&word[i-2]===text[j-1])next[i]=Math.min(next[i],old[i-2]+1);
+    }
+    if(next[word.length]<=limit)return true;
+    if(Math.min(...next)>limit)return false;
+    [old,row]=[row,next];
+  }
+  return false;
 }
+/** Items that contain every word. Only when there are none, words with a typo count too. */
+function search(items,input,textOf) {
+  const words=input.toLowerCase().split(/\s+/).filter(Boolean),texts=items.map(i=>textOf(i).toLowerCase());
+  const exact=items.filter((_,n)=>words.every(w=>texts[n].includes(w)));
+  if(exact.length||!words.some(w=>w.length>3))return exact;
+  return items.filter((_,n)=>{
+    const parts=[...new Set(texts[n].split(/[^\p{L}\p{N}]+/u))];
+    return words.every(w=>texts[n].includes(w)||w.length>3&&parts.some(p=>(w[0]===p[0]||w[1]===p[0]||w[0]===p[1])&&near(w,p,w.length>7?2:1)));
+  });
+}
+const rowText=r=>[r.blocker,r.ask,r.title,r.project,r.prompt,r.now,r.next,r.folder].join(' ');
 function drawChips(room=4) {
   const last=new Map();
   for(const r of work.rows)if(r.project&&r.project!=='Lainnya'&&r.status!=='chat'&&!last.has(r.project))last.set(r.project,r.at);
@@ -99,7 +121,7 @@ function drawWork() {
   const chip=[...$('#chips').children].indexOf(document.activeElement);
   drawChips();
   if(chip>=0)$('#chips').children[Math.min(chip,$('#chips').childElementCount-1)]?.focus();
-  const rows=work.rows.filter(r=>(!query||matches(r))&&inProject(r));
+  const rows=(query?search(work.rows,query,rowText):work.rows).filter(inProject);
   const parts=new Map(groups.map(g=>[g[0],[]]));
   for(const r of rows) {
     const [kind,label]=standing(r);
@@ -382,12 +404,14 @@ function jump() {
   body.append(input,list);
   let at=0,items=[];
   const find=()=>{
-    const words=input.value.toLowerCase().split(/\s+/).filter(Boolean),hit=text=>words.every(w=>text.toLowerCase().includes(w));
-    items=[
+    const all=[
       ...[...panes.values()].sort((a,b)=>b.seen-a.seen).map(t=>[mark(tabStanding(t)[0]),tabTitle(t),tabStanding(t)[1]+' · '+accountName(account(t.profile)),'Terminal',()=>showTab(t)]),
       ...usable().map(p=>[svg(providers[p.provider].icon),accountName(p),[p.limits&&'5 jam '+percent(p.limits.five),p.limits&&'minggu '+percent(p.limits.week),p.email].filter(Boolean).join(' · '),'Akun',()=>useAccount(p)]),
       ...work.rows.filter(r=>!tabOf(r.key)).map(r=>[mark(standing(r)[0]),r.title,[named(r),r.next||r.now].filter(Boolean).join(' · '),'Lanjutkan',()=>{showHome();pick(r.key);return resume(r);}])
-    ].filter(i=>hit(i[1]+' '+i[2]+' '+i[3])).slice(0,30);
+    ],found=search(all,input.value,i=>i[1]+' '+i[2]+' '+i[3]);
+    // A match in the name comes before one in the description.
+    const titled=new Set(search(found,input.value,i=>i[1]));
+    items=[...found.filter(i=>titled.has(i)),...found.filter(i=>!titled.has(i))].slice(0,30);
     at=0;
     draw();
   };

@@ -1,12 +1,21 @@
 //! Local, read-only index of CLI conversations. Only the small history files and
 //! the ends of recent transcripts are read. Nothing here calls a model.
+use memchr::{
+    memchr, memchr_iter,
+    memmem::{self, Finder},
+};
+use serde::Deserialize;
 use serde_json::Value;
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     fs,
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread,
     time::UNIX_EPOCH,
 };
@@ -17,7 +26,7 @@ use crate::launcher::Provider;
 const DAY: u64 = 86_400_000;
 const WINDOW: u64 = 45 * DAY;
 const PER_HOME: usize = 100;
-const WORKERS: usize = 4;
+const WORKERS: usize = 6;
 const HISTORY_TAIL: u64 = 3 << 20;
 const TRANSCRIPT_TAIL: u64 = 640 << 10;
 const HEAD: u64 = 48 << 10;
@@ -62,9 +71,13 @@ struct Tail {
 }
 /// Parsed transcripts, reused until their size or modification time changes.
 #[derive(Default)]
-pub struct Cache(HashMap<PathBuf, (u64, u64, Tail)>);
+pub struct Cache {
+    tails: HashMap<PathBuf, (u64, u64, Tail)>,
+    histories: HashMap<PathBuf, (u64, u64, Arc<Known>)>,
+}
+type Known = HashMap<String, Row>;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Row {
     goal: String,
     prompts: Vec<String>,
@@ -103,6 +116,8 @@ pub(crate) fn slice(path: &Path, start: u64, max: u64) -> Vec<u8> {
     if let Ok(mut f) = fs::File::open(path)
         && f.seek(SeekFrom::Start(start)).is_ok()
     {
+        let rest = f.metadata().map_or(0, |m| m.len().saturating_sub(start));
+        out.reserve_exact(rest.min(max) as usize + 1);
         let _ = f.take(max).read_to_end(&mut out);
     }
     out
@@ -112,18 +127,20 @@ pub(crate) fn tail(path: &Path, len: u64, max: u64) -> Vec<u8> {
     let start = len.saturating_sub(max);
     let mut data = slice(path, start, max);
     if start > 0 {
-        let cut = data
-            .iter()
-            .position(|b| *b == b'\n')
-            .map_or(data.len(), |n| n + 1);
+        let cut = memchr(b'\n', &data).map_or(data.len(), |n| n + 1);
         data.drain(..cut);
     }
     data
 }
-pub(crate) fn rows(data: &[u8]) -> impl DoubleEndedIterator<Item = Value> + '_ {
-    data.split(|b| *b == b'\n')
+pub(crate) fn rows(data: &[u8]) -> impl Iterator<Item = Value> + '_ {
+    lines(data).filter_map(|l| serde_json::from_slice(l).ok())
+}
+pub(crate) fn lines(data: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let mut start = 0;
+    memchr_iter(b'\n', data)
+        .chain([data.len()])
+        .map(move |end| &data[std::mem::replace(&mut start, end + 1)..end])
         .filter(|l| !l.is_empty())
-        .filter_map(|l| serde_json::from_slice(l).ok())
 }
 pub(crate) fn text(v: &Value) -> String {
     if let Some(s) = v.as_str() {
@@ -150,43 +167,54 @@ pub(crate) fn is_prompt(s: &str) -> bool {
                 .is_some_and(|w| !w[1..].contains('/')))
 }
 
-fn history(provider: Provider, home: &Path) -> HashMap<String, Row> {
-    let path = match provider {
+/// One line of a history file. The names differ for each CLI.
+#[derive(Deserialize)]
+struct Entry<'a> {
+    #[serde(
+        borrow,
+        alias = "session_id",
+        alias = "sessionId",
+        alias = "conversationId"
+    )]
+    id: Cow<'a, str>,
+    #[serde(borrow, alias = "text", alias = "display")]
+    body: Cow<'a, str>,
+    #[serde(default, alias = "ts", alias = "timestamp")]
+    at: Value,
+    #[serde(default, borrow, alias = "project", alias = "workspace")]
+    cwd: Option<Cow<'a, str>>,
+}
+fn history_file(provider: Provider, home: &Path) -> PathBuf {
+    match provider {
         Provider::Antigravity => home.join(r"antigravity-cli\history.jsonl"),
         _ => home.join("history.jsonl"),
-    };
-    let mut map: HashMap<String, Row> = HashMap::new();
-    let Some((len, _)) = meta(&path) else {
-        return map;
-    };
-    let (id, prompt, at, cwd) = match provider {
-        Provider::Codex => ("session_id", "text", "ts", ""),
-        Provider::Claude => ("sessionId", "display", "timestamp", "project"),
-        Provider::Antigravity => ("conversationId", "display", "timestamp", "workspace"),
-    };
-    for v in rows(&tail(&path, len, HISTORY_TAIL)) {
-        let (Some(id), Some(body)) = (v[id].as_str(), v[prompt].as_str()) else {
+    }
+}
+fn history(path: &Path, len: u64) -> Known {
+    let mut map = Known::new();
+    for line in lines(&tail(path, len, HISTORY_TAIL)) {
+        let Ok(Entry { id, body, at, cwd }) = serde_json::from_slice(line) else {
             continue;
         };
-        if !safe_id(id) || !is_prompt(body) {
+        if !safe_id(&id) || !is_prompt(&body) {
             continue;
         }
         let row = map.entry(id.into()).or_default();
-        let stamp = v[at].as_u64().unwrap_or_default();
+        let stamp = at.as_u64().unwrap_or_default();
         row.at = row.at.max(if stamp < 100_000_000_000 {
             stamp * 1000
         } else {
             stamp
         });
         if row.goal.is_empty() {
-            row.goal = clip(body, 1500);
+            row.goal = clip(&body, 1500);
         }
-        row.prompts.push(clip(body, 4000));
+        row.prompts.push(clip(&body, 4000));
         if row.prompts.len() > 8 {
             row.prompts.remove(0);
         }
-        if let Some(dir) = v[cwd].as_str() {
-            row.cwd = Some(dir.into());
+        if let Some(dir) = cwd {
+            row.cwd = Some(dir.as_ref().into());
         }
     }
     map
@@ -233,7 +261,14 @@ fn codex_files(home: &Path, since: u64) -> HashMap<String, PathBuf> {
     }
     found
 }
-fn claude_files(home: &Path) -> HashMap<String, PathBuf> {
+/// The folder listing already holds a modification time, which saves opening every old file.
+/// It can lag behind while a file is open, so it only rules out files that are days too old.
+fn old(f: &fs::DirEntry, since: u64) -> bool {
+    let at = f.metadata().ok().and_then(|m| m.modified().ok());
+    at.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .is_some_and(|t| (t.as_millis() as u64) < since.saturating_sub(3 * DAY))
+}
+fn claude_files(home: &Path, since: u64) -> HashMap<String, PathBuf> {
     let mut found = HashMap::new();
     for dir in fs::read_dir(home.join("projects"))
         .into_iter()
@@ -245,6 +280,7 @@ fn claude_files(home: &Path) -> HashMap<String, PathBuf> {
             if path.extension().is_some_and(|e| e == "jsonl")
                 && let Some(id) = path.file_stem().and_then(|s| s.to_str())
                 && safe_id(id)
+                && !old(&f, since)
             {
                 found.insert(id.into(), path);
             }
@@ -253,45 +289,78 @@ fn claude_files(home: &Path) -> HashMap<String, PathBuf> {
     found
 }
 
+/// Characters that end a path in a transcript.
+const PATH_END: &[u8] = b"\"'<>|?*`,;()[]{}$";
+/// Whether raw text starts with `root` and a separator. Any run of slashes is one separator.
+/// Letters outside ASCII are left to the exact comparison.
+fn below(mut data: &[u8], root: &str) -> bool {
+    for b in root.bytes().chain([b'/']) {
+        if b == b'/' {
+            let n = data
+                .iter()
+                .take_while(|c| matches!(c, b'\\' | b'/'))
+                .count();
+            if n == 0 {
+                return false;
+            }
+            data = &data[n..];
+            continue;
+        }
+        let Some((first, rest)) = data.split_first() else {
+            return false;
+        };
+        if !b.is_ascii() || !first.is_ascii() {
+            return true;
+        }
+        if !first.eq_ignore_ascii_case(&b) {
+            return false;
+        }
+        data = rest;
+    }
+    true
+}
 /// Paths below `user` in raw JSON, where separators are `\\\\` or `/`. Agents are often
 /// started in the user folder, so the files they touch identify the project.
 fn touched(data: &[u8], user: &Path) -> Vec<(PathBuf, u32)> {
-    let text = String::from_utf8_lossy(data);
     let root = user.to_string_lossy().replace('\\', "/").to_lowercase();
     let mut counts: HashMap<String, u32> = HashMap::new();
-    let Some(drive) = root.get(..2).filter(|d| d.ends_with(':')) else {
+    if root.as_bytes().get(1) != Some(&b':') {
         return vec![];
-    };
-    for (at, _) in text.match_indices(':') {
-        let Some(start) = at.checked_sub(1) else {
-            continue;
-        };
-        if !text
-            .get(start..=at)
-            .is_some_and(|d| d.eq_ignore_ascii_case(drive))
-        {
+    }
+    // The same few paths appear hundreds of times, so each spelling is examined once.
+    let mut raw: HashMap<&[u8], u32> = HashMap::new();
+    let drive = root[..2].to_owned();
+    let upper = drive.to_uppercase();
+    let found = [&drive, &upper].map(|d| memmem::find_iter(data, d));
+    for start in found.into_iter().flatten() {
+        if !below(&data[start..], &root) {
             continue;
         }
+        // 400 characters are at most 1600 bytes.
+        let text = &data[start..data.len().min(start + 1600)];
+        let end = text.iter().position(|b| *b < 32 || PATH_END.contains(b));
+        *raw.entry(&text[..end.unwrap_or(text.len())]).or_default() += 1;
+    }
+    let base = root.split('/').count();
+    let root = root + "/";
+    for (text, n) in raw {
+        let text = String::from_utf8_lossy(text);
         let mut path = String::new();
         let mut depth = 0;
-        for c in text[start..].chars().take(400) {
+        for c in text.chars().take(400) {
             if matches!(c, '\\' | '/') {
                 if !path.ends_with('/') {
                     depth += 1;
                     path.push('/');
                 }
-            } else if c.is_control() || "\"'<>|?*`,;()[]{}$".contains(c) {
+            } else if c.is_control() {
                 break;
             } else {
                 path.push(c);
             }
         }
         let parts: Vec<_> = path.split('/').collect();
-        let base = root.split('/').count();
-        if depth < base
-            || parts.len() <= base
-            || !path.to_lowercase().starts_with(&(root.clone() + "/"))
-        {
+        if depth < base || parts.len() <= base || !path.to_lowercase().starts_with(&root) {
             continue;
         }
         if parts[base].is_empty()
@@ -301,7 +370,7 @@ fn touched(data: &[u8], user: &Path) -> Vec<(PathBuf, u32)> {
             continue;
         }
         let end = parts.len().min(base + 4);
-        *counts.entry(parts[..end].join("\\")).or_default() += 1;
+        *counts.entry(parts[..end].join("\\")).or_default() += n;
     }
     let mut list: Vec<_> = counts
         .into_iter()
@@ -312,18 +381,15 @@ fn touched(data: &[u8], user: &Path) -> Vec<(PathBuf, u32)> {
     list
 }
 /// Skip large tool output before parsing. Only these records carry conversation state.
-pub(crate) fn relevant<'a>(
-    data: &'a [u8],
-    marks: &'a [&'a str],
-) -> impl Iterator<Item = Value> + 'a {
-    data.split(|b| *b == b'\n')
+pub(crate) fn relevant<'a>(data: &'a [u8], marks: &[&'a str]) -> impl Iterator<Item = Value> + 'a {
+    let marks: Vec<_> = marks.iter().map(|m| Finder::new(*m)).collect();
+    lines(data)
         .filter(move |line| {
-            let head = &line[..line.len().min(6000)];
-            let tail = &line[line.len().saturating_sub(1500)..];
-            marks.iter().any(|m| {
-                let m = m.as_bytes();
-                head.windows(m.len()).any(|w| w == m) || tail.windows(m.len()).any(|w| w == m)
-            })
+            let has = |part: &[u8]| marks.iter().any(|m| m.find(part).is_some());
+            if line.len() <= 7500 {
+                return has(line);
+            }
+            has(&line[..6000]) || has(&line[line.len() - 1500..])
         })
         .filter_map(|line| serde_json::from_slice(line).ok())
 }
@@ -468,22 +534,25 @@ fn starting(file: &Path, first: Option<&Path>, cwd: &Path) -> PathBuf {
         .unwrap_or(cwd)
         .into()
 }
-#[allow(clippy::too_many_arguments)]
-fn collect(
-    provider: Provider,
-    account: &str,
-    home: &Path,
-    user: &Path,
-    now: u64,
-    cache: &mut Cache,
-    used: &mut HashSet<PathBuf>,
-    out: &mut Vec<Session>,
-) {
-    let since = now.saturating_sub(WINDOW);
-    let mut known = history(provider, home);
+/// One account's prompts and its recent transcripts, newest first.
+struct Home {
+    known: Arc<Known>,
+    history: Option<(PathBuf, u64, u64)>,
+    recent: Vec<(u64, u64, String, PathBuf)>,
+}
+fn list(provider: Provider, home: &Path, since: u64, cache: &Cache) -> Home {
+    let path = history_file(provider, home);
+    let history = meta(&path).map(|(len, at)| (path, len, at));
+    let known = match &history {
+        Some((path, len, at)) => match cache.histories.get(path) {
+            Some((l, t, known)) if l == len && t == at => known.clone(),
+            _ => Arc::new(self::history(path, *len)),
+        },
+        None => Arc::default(),
+    };
     let files = match provider {
         Provider::Codex => codex_files(home, since),
-        Provider::Claude => claude_files(home),
+        Provider::Claude => claude_files(home, since),
         // Antigravity can hold thousands of conversations. Its history names the useful ones.
         Provider::Antigravity => known
             .keys()
@@ -505,48 +574,35 @@ fn collect(
         .collect();
     recent.sort_by(|a, b| b.0.cmp(&a.0));
     recent.truncate(PER_HOME * 2);
-    let stale: Vec<_> = recent
-        .iter()
-        .filter(|(at, len, _, path)| {
-            cache
-                .0
-                .get(path)
-                .is_none_or(|(l, t, _)| l != len || t != at)
-        })
-        .collect();
-    let next = AtomicUsize::new(0);
-    let parsed: Vec<_> = thread::scope(|scope| {
-        let work = || {
-            let mut done = Vec::new();
-            while let Some((at, len, _, path)) = stale.get(next.fetch_add(1, Ordering::Relaxed)) {
-                let info = match provider {
-                    Provider::Codex => codex_tail(path, *len, user),
-                    Provider::Claude => claude_tail(path, *len, user),
-                    Provider::Antigravity => agy_tail(path, *len, user),
-                };
-                done.push((path.clone(), (*len, *at, info)));
-            }
-            done
-        };
-        let jobs: Vec<_> = (0..WORKERS).map(|_| scope.spawn(work)).collect();
-        jobs.into_iter()
-            .flat_map(|j| j.join().unwrap_or_default())
-            .collect()
-    });
-    cache.0.extend(parsed);
+    Home {
+        known,
+        history,
+        recent,
+    }
+}
+fn collect(
+    provider: Provider,
+    account: &str,
+    home: Home,
+    cache: &Cache,
+    used: &mut HashSet<PathBuf>,
+    out: &mut Vec<Session>,
+) {
+    let Home { known, recent, .. } = home;
+    // Files beyond the limit stay cached too, or every scan would parse them again.
+    used.extend(recent.iter().map(|r| r.3.clone()));
     let mut kept = 0;
     for (at, _, id, path) in recent {
         if kept == PER_HOME {
             break;
         }
-        used.insert(path.clone());
-        let Some((_, _, info)) = cache.0.get(&path).cloned() else {
+        let Some((_, _, info)) = cache.tails.get(&path).cloned() else {
             continue;
         };
         if info.subagent {
             continue;
         }
-        let row = known.remove(&id).unwrap_or_default();
+        let row = known.get(&id).cloned().unwrap_or_default();
         let mut prompts = row.prompts;
         // IDE sessions are absent from history.jsonl. The transcript still has the turn.
         if let Some(last) = info.prompt
@@ -593,6 +649,36 @@ fn collect(
     }
 }
 
+/// Run `work` for every item on a few threads. An item whose worker fails is left out.
+pub(crate) fn parallel<'a, T: Sync, R: Send>(
+    items: &'a [T],
+    work: impl Fn(&'a T) -> R + Sync,
+) -> Vec<R> {
+    if items.len() < 2 {
+        return items.iter().map(work).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let mut done: Vec<_> = thread::scope(|scope| {
+        let run = || {
+            let mut done = Vec::new();
+            loop {
+                let n = next.fetch_add(1, Ordering::Relaxed);
+                let Some(item) = items.get(n) else {
+                    return done;
+                };
+                done.push((n, work(item)));
+            }
+        };
+        let jobs: Vec<_> = (0..WORKERS.min(items.len()))
+            .map(|_| scope.spawn(run))
+            .collect();
+        jobs.into_iter()
+            .flat_map(|j| j.join().unwrap_or_default())
+            .collect()
+    });
+    done.sort_by_key(|d| d.0);
+    done.into_iter().map(|d| d.1).collect()
+}
 /// Newest first. Accounts are scanned separately because a session only resumes in its home.
 pub fn scan(
     homes: &[(Provider, String, PathBuf)],
@@ -600,14 +686,43 @@ pub fn scan(
     cache: &mut Cache,
     now: u64,
 ) -> Vec<Session> {
+    let since = now.saturating_sub(WINDOW);
+    let found = parallel(homes, |(provider, account, home)| {
+        (*provider, account, list(*provider, home, since, cache))
+    });
+    let mut stale = Vec::new();
+    let mut queued = HashSet::new();
+    for (provider, _, home) in &found {
+        for (at, len, _, path) in &home.recent {
+            let old = cache.tails.get(path);
+            if old.is_none_or(|(l, t, _)| l != len || t != at) && queued.insert(path) {
+                stale.push((*provider, path, *len, *at));
+            }
+        }
+    }
+    // All accounts share one queue, so a large one does not leave the workers of others idle.
+    let parsed = parallel(&stale, |(provider, path, len, at)| {
+        let info = match provider {
+            Provider::Codex => codex_tail(path, *len, user),
+            Provider::Claude => claude_tail(path, *len, user),
+            Provider::Antigravity => agy_tail(path, *len, user),
+        };
+        ((*path).clone(), (*len, *at, info))
+    });
+    cache.tails.extend(parsed);
+    cache.histories = found
+        .iter()
+        .filter_map(|(.., h)| {
+            let (path, len, at) = h.history.clone()?;
+            Some((path, (len, at, h.known.clone())))
+        })
+        .collect();
     let mut out = Vec::new();
     let mut used = HashSet::new();
-    for (provider, account, home) in homes {
-        collect(
-            *provider, account, home, user, now, cache, &mut used, &mut out,
-        );
+    for (provider, account, home) in found {
+        collect(provider, account, home, cache, &mut used, &mut out);
     }
-    cache.0.retain(|path, _| used.contains(path));
+    cache.tails.retain(|path, _| used.contains(path));
     out.sort_by(|a, b| b.at.cmp(&a.at));
     out
 }

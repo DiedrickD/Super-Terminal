@@ -1,27 +1,24 @@
 //! Turn by turn record of CLI conversations: each real prompt with the agent's final
 //! answer. Read-only and local. Nothing here calls a model.
-use serde::Serialize;
+use memchr::{memchr, memrchr};
+use serde::{Serialize, de::IgnoredAny};
 use serde_json::Value;
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
-    thread,
 };
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::{
     launcher::Provider,
-    sessions::{Session, clip, is_prompt, meta, relevant, rows, slice, tail, text},
+    sessions::{Session, clip, is_prompt, meta, parallel, relevant, rows, slice, text},
 };
 
 const MAX_READ: u64 = 24 << 20;
 const HEAD: u64 = 256 << 10;
-const WORKERS: usize = 4;
+/// Large files are read in parts, so memory use does not follow their size.
+const CHUNK: u64 = 2 << 20;
 const MAX_FILES: usize = 400;
 const MAX_TURNS: usize = 400;
 
@@ -39,13 +36,26 @@ pub struct Turn {
 
 /// Parsed transcripts, reused until their size or modification time changes.
 #[derive(Default)]
-pub struct Cache(HashMap<PathBuf, (u64, u64, Arc<Vec<Turn>>)>);
+pub struct Cache(HashMap<PathBuf, Entry>);
+struct Entry {
+    len: u64,
+    at: u64,
+    /// Everything before this offset has been read. The bytes in front of it are kept to
+    /// notice a file that was rewritten instead of extended.
+    read: u64,
+    edge: Vec<u8>,
+    log: Log,
+}
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Log {
     turns: Vec<Turn>,
     /// False after input that is not a prompt, so its answer is not credited to the last one.
     open: bool,
+    /// Claude message that is still being written: its ID and the text so far.
+    message: (String, String),
+    /// Conversations of subagents are not the user's own turns.
+    skip: bool,
 }
 impl Log {
     fn prompt(&mut self, at: u64, body: &str) {
@@ -85,14 +95,13 @@ fn stamp(v: &Value) -> u64 {
         .unwrap_or_default()
 }
 
-fn codex(path: &Path, data: &[u8]) -> Vec<Turn> {
-    let mut log = Log::default();
-    if let Some(head) = rows(&slice(path, 0, HEAD)).next() {
+fn subagent(path: &Path) -> bool {
+    rows(&slice(path, 0, HEAD)).next().is_some_and(|head| {
         let p = &head["payload"];
-        if p["source"].is_object() || p["parent_thread_id"].is_string() {
-            return log.turns;
-        }
-    }
+        p["source"].is_object() || p["parent_thread_id"].is_string()
+    })
+}
+fn codex(log: &mut Log, data: &[u8]) {
     let marks = ["\"UserMessage\"", "\"AgentMessage\"", "\"task_complete\""];
     for v in relevant(data, &marks) {
         if v["type"] != "event_msg" {
@@ -125,7 +134,6 @@ fn codex(path: &Path, data: &[u8]) -> Vec<Turn> {
             _ => (),
         }
     }
-    log.turns
 }
 
 /// Prompt text without the context blocks that an IDE puts in front of it.
@@ -140,9 +148,7 @@ fn claude_prompt(content: &Value) -> String {
         .collect();
     parts.join("\n").trim().into()
 }
-fn claude(data: &[u8]) -> Vec<Turn> {
-    let mut log = Log::default();
-    let mut answer = (String::new(), String::new());
+fn claude(log: &mut Log, data: &[u8]) {
     let marks = [
         "\"type\":\"user\"",
         "\"type\":\"assistant\"",
@@ -197,22 +203,22 @@ fn claude(data: &[u8]) -> Vec<Turn> {
                 } else if !body.is_empty() {
                     // One message can span several lines, one for each content block.
                     let id = m["id"].as_str().unwrap_or_default();
-                    if !id.is_empty() && answer.0 == id {
-                        answer.1 = answer.1 + "\n" + &body;
+                    let mut message = std::mem::take(&mut log.message);
+                    if !id.is_empty() && message.0 == id {
+                        message.1 = message.1 + "\n" + &body;
                     } else {
-                        answer = (id.into(), body);
+                        message = (id.into(), body);
                     }
-                    log.answer(at, &answer.1, m["stop_reason"] == "end_turn");
+                    log.answer(at, &message.1, m["stop_reason"] == "end_turn");
+                    log.message = message;
                 }
             }
             _ => (),
         }
     }
-    log.turns
 }
 
-fn antigravity(data: &[u8]) -> Vec<Turn> {
-    let mut log = Log::default();
+fn antigravity(log: &mut Log, data: &[u8]) {
     for v in relevant(data, &["\"USER_INPUT\"", "\"PLANNER_RESPONSE\""]) {
         let at = stamp(&v["created_at"]);
         let body = text(&v["content"]);
@@ -239,16 +245,73 @@ fn antigravity(data: &[u8]) -> Vec<Turn> {
             _ => (),
         }
     }
-    log.turns
 }
 
-fn parse(provider: Provider, path: &Path, len: u64) -> Vec<Turn> {
-    let data = tail(path, len, MAX_READ);
-    match provider {
-        Provider::Codex => codex(path, &data),
-        Provider::Claude => claude(&data),
-        Provider::Antigravity => antigravity(&data),
+/// Read what was added since the last time, or the end of a new file.
+fn parse(provider: Provider, path: &Path, len: u64, at: u64, old: Option<&Entry>) -> Entry {
+    let same = |e: &&Entry| {
+        let edge = e.edge.len() as u64;
+        len >= e.read && len - e.read <= MAX_READ && slice(path, e.read - edge, edge) == e.edge
+    };
+    let mut entry = match old.filter(same) {
+        Some(e) => Entry {
+            len,
+            at,
+            read: e.read,
+            edge: e.edge.clone(),
+            log: e.log.clone(),
+        },
+        None => Entry {
+            len,
+            at,
+            read: len.saturating_sub(MAX_READ),
+            edge: vec![],
+            log: Log {
+                skip: provider == Provider::Codex && subagent(path),
+                ..Default::default()
+            },
+        },
+    };
+    if entry.log.skip {
+        return entry;
     }
+    let read = match provider {
+        Provider::Codex => codex,
+        Provider::Claude => claude,
+        Provider::Antigravity => antigravity,
+    };
+    // The first line after a jump into the file is cut off.
+    let mut cut = entry.edge.is_empty() && entry.read > 0;
+    let mut size = CHUNK;
+    while entry.read < len {
+        let data = slice(path, entry.read, size.min(len - entry.read));
+        let last = entry.read + data.len() as u64 >= len || data.is_empty();
+        let mut end = memrchr(b'\n', &data).map_or(0, |n| n + 1);
+        // A last line without its end counts once it is complete.
+        let rest = &data[end..];
+        if last && !rest.is_empty() && serde_json::from_slice::<IgnoredAny>(rest).is_ok() {
+            end = data.len();
+        }
+        if end == 0 {
+            if last {
+                break;
+            }
+            size *= 2;
+            continue;
+        }
+        let first = match std::mem::take(&mut cut) {
+            true => memchr(b'\n', &data).map_or(end, |n| n + 1),
+            false => 0,
+        };
+        read(&mut entry.log, &data[first..end]);
+        entry.read += end as u64;
+        entry.edge = data[end.saturating_sub(64)..end].to_vec();
+        size = CHUNK;
+        if last {
+            break;
+        }
+    }
+    entry
 }
 
 /// Turns that started in `from..to`, newest first, with their session keys.
@@ -264,31 +327,18 @@ pub fn range(list: &[Session], from: u64, to: u64, cache: &mut Cache) -> Vec<(St
             cache
                 .0
                 .get(&s.file)
-                .is_none_or(|(l, t, _)| l != len || t != at)
+                .is_none_or(|e| e.len != *len || e.at != *at)
         })
         .collect();
-    let next = AtomicUsize::new(0);
-    let parsed: Vec<_> = thread::scope(|scope| {
-        let work = || {
-            let mut done = Vec::new();
-            while let Some((s, len, at)) = stale.get(next.fetch_add(1, Ordering::Relaxed)) {
-                let turns = Arc::new(parse(s.provider, &s.file, *len));
-                done.push((s.file.clone(), (*len, *at, turns)));
-            }
-            done
-        };
-        let jobs: Vec<_> = (0..WORKERS.min(stale.len()))
-            .map(|_| scope.spawn(work))
-            .collect();
-        jobs.into_iter()
-            .flat_map(|j| j.join().unwrap_or_default())
-            .collect()
+    let parsed = parallel(&stale, |(s, len, at)| {
+        let old = cache.0.get(&s.file);
+        (s.file.clone(), parse(s.provider, &s.file, *len, *at, old))
     });
     cache.0.extend(parsed);
 
     let mut found: Vec<(&Session, &Turn)> = files
         .iter()
-        .filter_map(|(s, ..)| cache.0.get(&s.file).map(|c| (*s, &c.2)))
+        .filter_map(|(s, ..)| cache.0.get(&s.file).map(|e| (*s, &e.log.turns)))
         .flat_map(|(s, turns)| turns.iter().map(move |t| (s, t)))
         .filter(|(_, t)| (from..to).contains(&t.at))
         .collect();
@@ -312,7 +362,9 @@ pub fn range(list: &[Session], from: u64, to: u64, cache: &mut Cache) -> Vec<(St
 #[cfg(test)]
 mod tests {
     fn turns(s: &Session) -> Vec<Turn> {
-        meta(&s.file).map_or_else(Vec::new, |(len, _)| parse(s.provider, &s.file, len))
+        meta(&s.file).map_or_else(Vec::new, |(len, at)| {
+            parse(s.provider, &s.file, len, at, None).log.turns
+        })
     }
     use super::*;
     use crate::{codex::now, sessions, store::tests::Scratch};
@@ -487,13 +539,56 @@ mod tests {
         };
         assert_eq!(names(&list, 0, 9000, &mut cache), "BCA");
         assert_eq!(names(&list, 1500, 3500, &mut cache), "CA");
-        let old = cache.0[&list[0].file].2.clone();
+        let turns = |cache: &Cache| cache.0[&list[0].file].log.turns.as_ptr();
+        let old = turns(&cache);
         names(&list, 0, 9000, &mut cache);
-        assert!(Arc::ptr_eq(&old, &cache.0[&list[0].file].2));
+        assert_eq!(old, turns(&cache));
         list[0] = session(Provider::Claude, d.0.join("a.jsonl"), &[ask(4, "Baru")]);
         assert_eq!(names(&list, 0, 9000, &mut cache), "BaruCA");
         list[0].at = 0;
         assert_eq!(names(&list, 1, 9000, &mut cache), "CA");
+    }
+
+    #[test]
+    fn added_lines_are_read_without_starting_over() {
+        let d = Scratch::new();
+        let path = d.0.join("a.jsonl");
+        let ask = |s, body: &str| {
+            json!({"type":"user","timestamp":at(s),"message":{"content":body}}).to_string()
+        };
+        let say = |s, body: &str| {
+            json!({"type":"assistant","timestamp":at(s),"message":{"id":"m","stop_reason":"end_turn",
+                "content":[{"type":"text","text":body}]}})
+            .to_string()
+        };
+        let mut old = None;
+        let mut step = |body: &str| {
+            fs::write(&path, body).unwrap();
+            let e = parse(Provider::Claude, &path, body.len() as u64, 0, old.as_ref());
+            let new = parse(Provider::Claude, &path, body.len() as u64, 0, None);
+            let show = |e: &Entry| serde_json::to_string(&e.log.turns).unwrap();
+            assert_eq!(show(&e), show(&new));
+            let turns = e.log.turns.clone();
+            old = Some(e);
+            turns
+        };
+        let mut body = format!("{}\n{}", ask(1, "Satu"), &say(2, "Awal")[..40]);
+        assert_eq!(step(&body)[0].result, "");
+        body = format!("{}\n{}", ask(1, "Satu"), say(2, "Awal"));
+        assert_eq!(step(&body)[0].result, "Awal");
+        // One message can continue on a line that arrives later.
+        body += &format!("\n{}\n{}\n", say(3, "akhir"), ask(4, "Dua"));
+        let turns = step(&body);
+        assert_eq!((turns.len(), turns[0].result.as_str()), (2, "Awal\nakhir"));
+        // A line larger than one part, then a file that was replaced.
+        body += &format!(
+            "{}\n{}\n",
+            ask(5, &"x".repeat(CHUNK as usize * 2)),
+            ask(6, "Tiga")
+        );
+        assert_eq!(step(&body).len(), 4);
+        let other = format!("{}\n{}", ask(7, "Baru"), " ".repeat(body.len()));
+        assert_eq!(step(&other).len(), 1);
     }
 
     #[test]
@@ -519,7 +614,7 @@ mod tests {
                 let start = Instant::now();
                 let found = range(&list, from, today + day, &mut cache);
                 let ms = start.elapsed().as_millis();
-                let bytes: u64 = cache.0.values().map(|c| c.0.min(MAX_READ)).sum();
+                let bytes: u64 = cache.0.values().map(|c| c.len.min(MAX_READ)).sum();
                 println!(
                     "{name} {pass}: {ms} ms, {} files, {} MB, {} turns",
                     cache.0.len(),
