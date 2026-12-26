@@ -224,13 +224,15 @@ async function launch(options) {
   const term=new Terminal({
     fontFamily:getComputedStyle(document.documentElement).getPropertyValue('--mono').trim(),fontSize,lineHeight:1.2,fontWeight:400,fontWeightBold:650,
     cursorStyle:'bar',cursorWidth:2,cursorBlink:false,theme:colors,
-    scrollback:6000,allowTransparency:false,allowProposedApi:false,
+    scrollback:6000,allowTransparency:false,allowProposedApi:true,
     windowsPty:{backend:'conpty',buildNumber:22621},minimumContrastRatio:3,
     screenReaderMode:false,scrollOnUserInput:true,scrollOnEraseInDisplay:true
   });
   const t={id:api.uuid(),profile:p.id,provider:p.provider,session,name,model,dir:folder||rowOf(session)?.folder||state.folder,kind,node,term,
     activity:'open',started:Date.now(),seen:Date.now(),options,opening:true,fit:new FitAddon.FitAddon()};
   term.loadAddon(t.fit);
+  // Emoji take two cells, as the agents and the console host count them.
+  if(window.UnicodeGraphemesAddon)term.loadAddon(new UnicodeGraphemesAddon.UnicodeGraphemesAddon());
   t.loading=el('div','loading');
   t.loading.append(el('div','sky'),'Membuka '+(kind==='shell'?'PowerShell':providers[p.provider].name)+'…');
   panes.set(t.id,t);
