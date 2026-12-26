@@ -27,6 +27,10 @@ Agen kadang menutup jawabannya dengan rapi padahal sebagian pekerjaan tertahan, 
 
 Setelah beres, klik **Sudah beres, lanjutkan**. Agen diminta mengecek ulang lalu meneruskan pekerjaannya. Statusnya ditentukan oleh penulis rekap. Tanpa penulis rekap, aplikasi hanya mengenali kalimat umum seperti "belum punya akses".
 
+### Bukti
+
+Mati secara bawaan. Klik **Bukti** di samping folder untuk memintanya di chat baru berikutnya, dengan atau tanpa PDF. Agen menulis hasil yang diharapkan, screenshot, dan benchmark ke `%LOCALAPPDATA%\SuperTerminal\bukti`. Aplikasi memeriksa bentuk laporannya, menampilkannya di detail pekerjaan, dan mencetak PDF lewat Microsoft Edge.
+
 ### Lanjutkan
 
 Tombol **Lanjutkan** membuka terminal. Kamu bisa memilih akun dan modelnya dulu:

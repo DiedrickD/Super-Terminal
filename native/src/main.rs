@@ -7,6 +7,7 @@ mod digest;
 mod journal;
 mod launcher;
 mod projects;
+mod proof;
 mod pty;
 mod recap;
 mod sessions;

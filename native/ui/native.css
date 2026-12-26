@@ -71,6 +71,33 @@ i svg {width:16px;height:16px;stroke-width:1.8}
 #folder>i {color:var(--muted)}
 #folder .two span {font-size:13px}
 #folder .two small {font-size:11.5px}
+.proof ul {margin:4px 0;padding-left:18px}
+.proof .goals {list-style:none;padding:0;margin:8px 0}
+.goals li {display:flex;gap:9px;padding:5px 0}
+.goals li>i {margin-top:2px;color:var(--sub)}
+.goals .gagal>i,.goals .gagal b {color:var(--bad)}
+.goals .belum>i,.goals .belum b {color:var(--need)}
+.goals b {font-size:12px;font-weight:550;margin-left:7px}
+.proof small {display:block;font-size:12px;color:var(--muted)}
+.shots {display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.shot {display:block;text-align:left;white-space:normal;font-size:12px;color:var(--sub);min-width:0}
+.shot img {display:block;width:100%;aspect-ratio:16/10;object-fit:cover;object-position:top;border:1px solid var(--stroke);border-radius:6px;margin-bottom:5px}
+.shot:hover img {border-color:var(--muted)}
+.measure {margin:12px 0}
+.measure b {font-weight:550}
+.measure div {display:grid;grid-template-columns:58px minmax(20px,1fr) auto;gap:10px;align-items:center;font-size:12.5px;color:var(--sub)}
+.measure .track {height:5px;border-radius:2px;background:#2e2e31;overflow:hidden}
+.measure .track span {display:block;height:100%;background:#77777d}
+.measure div:last-of-type .track span {background:var(--fg)}
+dialog[data-view=shot] {width:min(1200px,94%)}
+dialog[data-view=shot] img {display:block;max-width:100%;margin:auto}
+#next {display:flex;gap:6px;margin-top:8px;flex:none}
+#next #folder {flex:1;min-width:0;margin:0}
+#proof {padding:0 9px;font-size:12.5px;color:var(--sub);border:1px solid var(--line);flex:none}
+#proof:hover {background:var(--hover)}
+#proof.on {background:var(--fg);border-color:var(--fg);color:var(--ground);font-weight:550}
+#proof.on:focus-visible {outline-offset:2px}
+#popover .blank {padding-left:36px}
 #accounts {display:flex;flex-direction:column;gap:2px;overflow-y:auto;min-height:88px;flex:0 1 auto}
 .acct {position:relative;display:flex;border-radius:7px;flex:none}
 .acct:hover {background:var(--hover)}
@@ -266,7 +293,8 @@ kbd {font:12px var(--mono);color:var(--muted)}
 @media (max-height:880px) {
   .brand {padding:0 8px 8px}
   .nav {height:32px}
-  #folder {height:32px;margin-top:4px}
+  #next {margin-top:4px}
+  #folder {height:32px}
   #folder small {display:none}
   .side-head {padding-top:6px}
   .acct>.pick {padding-top:3px;padding-bottom:3px}
