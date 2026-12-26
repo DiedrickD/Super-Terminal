@@ -229,7 +229,7 @@ function picker(parent,{accounts=usable(),value,model,change=()=>{}}={}) {
 
 function settings(suggest) {
   const body=modal('Pengaturan',{key:'settings',ok:'Simpan',submit:()=>api.configure({
-    writer:pick.account(),model:pick.model(),alerts:alerts.checked,tools:tools.checked,motion:motion.checked
+    writer:pick.account(),model:pick.model(),alerts:alerts.checked,blockedSince:since.value,tools:tools.checked,motion:motion.checked
   })});
   const recap=el('section');
   recap.append(el('h3','','Penulis rekap'));
@@ -241,6 +241,8 @@ function settings(suggest) {
   if(work.error)recap.append(el('p','note warn',work.error+' Simpan untuk mencoba lagi.'));
   const general=el('section');
   const alerts=check(general,'Notifikasi Windows','Saat agen selesai, terblokir, butuh kamu, atau gagal. Pekerjaan yang terblokir diingatkan lagi tiap 4 jam.',state.alerts);
+  const since=field(general,'blocked-since','Blocker mulai tanggal',state.blockedSince,'date');
+  general.append(el('p','note','Pekerjaan yang terakhir aktif sebelum tanggal ini tidak dihitung terblokir. Kosongkan untuk menghitung semuanya.'));
   const tools=check(general,'Muat semua alat MCP di Codex','Lebih lambat dibuka dan memakai lebih banyak memori.',state.tools);
   const motion=check(general,'Animasi lubang hitam','Berhenti sendiri saat jendela tidak dipakai.',state.motion);
   const size=el('div','size','Ukuran tulisan terminal'),output=el('output','',fontSize);

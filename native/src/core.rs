@@ -210,6 +210,8 @@ impl Engine {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
+        let mut work = Work::load(&store.base, &store.user);
+        work.since = store::day_start(&store.config.blocked_since);
         let mut app = Self {
             signals: Signals::load(&store.base),
             journal: Arc::default(),
@@ -223,7 +225,7 @@ impl Engine {
             warming: false,
             digest: Digest::load(&store.base),
             job: None,
-            work: Work::load(&store.base, &store.user),
+            work,
             shown: Value::Null,
             cache: Arc::default(),
             scanning: false,
@@ -387,7 +389,7 @@ impl Engine {
         let c = &self.store.config;
         let accounts: Vec<_> = profiles.iter().chain(&shared).collect();
         json!({"accounts":accounts,"tabs":tabs,"login":login,"folder":c.folder,
-            "alerts":c.alerts,"writer":c.writer,"writerModel":c.writer_model,"tools":c.tools,"motion":c.motion,
+            "alerts":c.alerts,"blockedSince":c.blocked_since,"writer":c.writer,"writerModel":c.writer_model,"tools":c.tools,"motion":c.motion,
             "last":c.last,"models":c.models,"version":self.version})
     }
     fn publish(&self) {
@@ -731,7 +733,7 @@ impl Engine {
             if reported || seen || !self.store.config.alerts || self.smoke {
                 continue;
             }
-            if let Some(blocker) = crate::recap::blocker(&s) {
+            if let Some(blocker) = self.work.blocker(&s) {
                 self.target = tab;
                 self.announce_blocker(&s, &blocker, "", "");
                 continue;
@@ -911,7 +913,7 @@ impl Engine {
         self.target = Some(id.into());
         if state == "done"
             && let Some(s) = &session
-            && let Some(blocker) = crate::recap::blocker(s)
+            && let Some(blocker) = self.work.blocker(s)
         {
             return self.announce_blocker(s, &blocker, "", "");
         }
@@ -946,6 +948,9 @@ impl Engine {
             let entry = self.digest.get(&key).cloned().unwrap_or_default();
             self.target = tab;
             if !entry.blocker.is_empty() {
+                if !self.work.counts(&s) {
+                    continue;
+                }
                 self.announce_blocker(&s, &entry.blocker, &entry.ask, &entry.level);
                 continue;
             }
@@ -1653,10 +1658,15 @@ impl Engine {
                 let mut next = self.store.config.clone();
                 next.writer = Some(writer);
                 next.writer_model = model;
+                let since = field(d, "blockedSince")?;
+                ensure!(store::valid_date(&since), "Tanggal blocker tidak valid.");
+                let day = store::day_start(&since);
+                next.blocked_since = since;
                 next.alerts = d["alerts"] == true;
                 next.tools = d["tools"] == true;
                 next.motion = d["motion"] != false;
                 self.store.commit(next)?;
+                self.work.since = day;
                 self.digest.retry();
                 self.publish();
                 self.publish_work();

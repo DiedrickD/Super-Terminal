@@ -115,8 +115,9 @@ window.runSmokeTest=async testAgents=>{
     settings();
     must($('#body select').options.length===1&&$('#body select').value==='','writer is off by default');
     $('#body input[type=checkbox]').checked=false;
+    $('#blocked-since').value='2026-12-24';
     $('#buttons [type=submit]').click();
-    await until('save settings',()=>!dialog.open&&state.alerts===false&&state.writer==='');
+    await until('save settings',()=>!dialog.open&&state.alerts===false&&state.writer===''&&state.blockedSince==='2026-12-24');
     report.settings=true;
 
     step='new terminal dialog';

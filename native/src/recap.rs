@@ -95,6 +95,14 @@ pub fn blocker(s: &Session) -> Option<String> {
         "do not have access",
         "need access to",
         "waiting for approval",
+        "no read access",
+        "no write access",
+        "has no access",
+        "belum ada yang menyetujui",
+        "masih ditinjau",
+        "belum mereka kirim",
+        "tidak terdeteksi",
+        "sedang dikunci",
     ];
     // A system alone says nothing. It counts only next to a failure.
     const SYSTEMS: &[&str] = &[
@@ -108,6 +116,14 @@ pub fn blocker(s: &Session) -> Option<String> {
         "ssh",
         "kredensial",
         "credential",
+        "401",
+        "api key",
+        "kunci api",
+        "token",
+        "kuota",
+        "quota",
+        "izin",
+        "portal",
     ];
     const FAILURES: &[&str] = &[
         "ditolak",
@@ -126,9 +142,22 @@ pub fn blocker(s: &Session) -> Option<String> {
         "can't",
         "unable",
         "failed",
+        "rejected",
+        "refused",
+        "could not",
+        "has been down",
+        "menolak",
+        "belum pernah",
     ];
     const SOLVED: &[&str] = &[
         "tidak lagi",
+        "kini ",
+        "because of",
+        "penyebabnya",
+        "readme",
+        "panduan",
+        "menjelaskan",
+        "explains",
         "sudah tidak",
         "sudah bisa",
         "sudah aktif",
@@ -144,7 +173,9 @@ pub fn blocker(s: &Session) -> Option<String> {
         return None;
     }
     sentences(&s.answer).into_iter().find_map(|line| {
-        let low = line.to_lowercase();
+        // Quoted words are usually text on a screen, not the state of the work.
+        let low = line.to_lowercase().replace(['“', '”'], "\"");
+        let low: String = low.split('"').step_by(2).collect();
         let any = |words: &[&str]| words.iter().any(|w| low.contains(w));
         let hit = (any(SIGNS) || any(SYSTEMS) && any(FAILURES)) && !any(SOLVED);
         hit.then(|| clip(&line, 160))
