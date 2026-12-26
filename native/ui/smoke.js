@@ -26,6 +26,7 @@ window.runSmokeTest=async testAgents=>{
     must(view==='home'&&$('#terminal').hidden&&$('#list .empty'),'empty home');
 
     await until('first scan',()=>loaded);
+    await until('black hole '+($('.space').dataset.error??''),()=>$('.space').dataset.ready,8000);
     // Signed-out accounts stay out of every list, so the lists are tested with working ones.
     must($('#accounts .none')&&!$('.acct')&&$('#signed-out').textContent==='4 akun belum masuk','signed-out accounts are listed');
     onState({...original,accounts:original.accounts.map(p=>({...p,status:'ready'}))});
