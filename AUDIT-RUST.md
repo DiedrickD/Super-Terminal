@@ -1,5 +1,43 @@
 # Audit Super Terminal Rust
 
+## Versi 2.4.0 · 26 Desember 2026
+
+### Kecepatan dan respons
+
+Pada Windows x64 yang sama, versi 2.3.0 terpasang dan build rilis 2.4.0 masing-masing menjalani 10 uji aplikasi dengan profil terisolasi. Lima pengukuran pertama dilakukan per versi. Lima berikutnya dijalankan berselang-seling untuk memeriksa pengaruh beban komputer. Notulis nonaktif, tanpa panggilan model. Semua angka dalam milidetik, lebih kecil lebih cepat.
+
+| Tahap | 2.3.0 median 10 uji | 2.4.0 median 10 uji | 2.3.0 berselang-seling | 2.4.0 berselang-seling |
+|---|---:|---:|---:|---:|
+| Mulai aplikasi sampai UI siap | 859,5 | 813,5 | 801 | 814 |
+| Buka tab sampai prompt PowerShell | 727 | 647,5 | 700 | 690 |
+| Respons perintah PowerShell setelah siap | 31,48 | 30,98 | 31,3 | 31,0 |
+| Pindah akun | 4,85 | 3,78 | 3,65 | 4,75 |
+| Pindah akun persentil ke-95 | 8,45 | 5,90 | 7,4 | 8,1 |
+
+Setiap uji `--smoke-test` mencatat waktu mulai di `startup-ms.txt` dan hasil lain di `result.json` pada folder yang ditunjuk `%TEMP%\SuperTerminal-smoke-last.txt`. Respons diukur dari pengiriman enam perintah pendek hingga hasil diproses xterm.js, lalu diambil median. Ini mencakup PowerShell dan ConPTY. Waktu melihat karakter muncul saat mengetik tidak diukur. Setiap uji juga menghitung median dan persentil ke-95 dari 20 perpindahan akun. Pemeriksaan prompt pertama memakai interval 25 ms. Beban komputer berubah selama uji. Arah selisih waktu buka dan pindah akun berbalik pada seri berselang-seling sehingga belum ada bukti percepatan yang konsisten pada kedua tahap itu.
+
+**Perubahan yang terukur dengan jelas terjadi saat status tab berganti.** Uji terpisah memakai HTML, CSS dan JavaScript antarmuka Rust di Chromium lewat Electron, dengan lima profil contoh dan enam tab simulasi pada profil yang dipilih. Setelah 10 kali pemanasan, status satu tab berganti antara berjalan dan selesai 100 kali. Setiap perubahan diikuti pembacaan lebar deretan tab untuk memaksa penghitungan tata letak. Tiga kali uji per versi memberi hasil berikut.
+
+| Versi | Waktu 100 perubahan | Median |
+|---|---|---:|
+| 2.3.0 | 199,3 / 201,3 / 190,4 ms | 199,3 ms |
+| 2.4.0 | 38,2 / 24,3 / 18,8 ms | 24,3 ms |
+
+Versi 2.4.0 memperbarui judul dan penanda akun yang terpengaruh. Elemen tab lain tetap terpasang. Penghematan sekitar 88% hanya berlaku untuk simulasi pembaruan UI tersebut. Uji Windows dengan ConPTY juga memeriksa identitas elemen tab dan profil setelah perubahan status dan keberadaan tab sesudah 20 perpindahan. Pengukuran ini tidak mencakup proses inferensi model.
+
+### Tampilan dan penggunaan sehari-hari
+
+- Profil yang belum masuk memakai satu baris dengan tombol **Masuk**. Pada contoh lima profil dengan dua sesi keluar, empat profil utuh terlihat di area kerja sekitar 840 × 510 piksel, sebelumnya tiga.
+- Notulis cukup diaktifkan dengan memilih akun. Model, penalaran dan terminal tambahan berada di bagian yang bisa dibuka. Pada ukuran terkecil tombol tindakan tetap terlihat saat isi pengaturan digulir. Uji visual juga mencakup area 1170 × 760 piksel.
+- Catatan menampilkan asal, waktu, prompt, hasil, keputusan dan pertanyaan. Setiap bagian mempunyai teks dan ikon. Prompt panjang bisa dibuka terpisah. Riwayat lengkap hanya diminta ketika panel catatan terbuka. Perubahan status mengirim data singkat.
+- Pengukuran ulang ukuran terminal dilewati selama dimensi, ukuran huruf dan skala layar sama. Data keluaran memakai dekoder Base64 bawaan jika tersedia. Penulisan JSON memakai buffer sebelum penggantian berkas.
+
+### Verifikasi dan tindak lanjut
+
+- 27 uji Rust dan 17 uji JavaScript lulus. Dua uji Rust yang memerlukan sesi CLI dikecualikan dari proses otomatis. Satu uji terpisah memakai akun yang diizinkan untuk merangkum percakapan buatan. Dalam 8,64 detik hasilnya mempertahankan pilihan CSV dan UTF-8, tiga tes yang lulus dan keputusan kolom telepon yang belum disetujui. Satu contoh belum cukup untuk memperkirakan waktu tunggu rata-rata.
+- Windows menerima permintaan notifikasi uji. Kemunculan banner di desktop bergantung pada pengaturan pengguna. Antigravity dan Claude Code berhasil dibuka. Pengiriman data dari kedua CLI diuji dengan masukan simulasi. Pengujian percakapan nyata pada keduanya masih diperlukan.
+- Prioritas pengukuran berikutnya adalah latensi saat banyak tab mengalirkan teks, RAM dengan 100 catatan dan waktu tunggu antrean saat beberapa sesi selesai bersamaan. Untuk UI, uji berikutnya perlu mencakup pembaca layar, skala 150–200% dan kebutuhan pencarian catatan pada riwayat penuh.
+
 ## Versi 2.1.0 dan pemakaian RAM
 
 Pengukuran dilakukan pada 22 Desember 2026 di Windows 11 x64 dengan Codex CLI 0.179.0. Windows melaporkan RAM privat yang sedang digunakan melalui `Win32_PerfRawData_PerfProc_Process.WorkingSetPrivate`. Angka berikut menjumlahkan nilai tersebut pada proses terkait dan mengecualikan proses pengukur. Nilai bisa berubah karena aktivitas, pemuatan alat, serta pengelolaan memori oleh Windows.

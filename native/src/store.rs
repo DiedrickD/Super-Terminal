@@ -51,7 +51,7 @@ pub fn valid_id(s: &str) -> bool {
     Uuid::parse_str(s).is_ok_and(|id| id.to_string() == s)
 }
 
-fn check_dir(p: &Path) -> Result<()> {
+pub fn check_dir(p: &Path) -> Result<()> {
     match fs::symlink_metadata(p) {
         Ok(m) => ensure!(
             m.is_dir() && m.file_attributes() & 0x400 == 0,
@@ -64,10 +64,11 @@ fn check_dir(p: &Path) -> Result<()> {
 }
 pub fn write_file(file: &Path, data: &impl Serialize) -> Result<()> {
     let temp = file.with_extension(format!("{}.tmp", Uuid::new_v4()));
-    let mut writer = fs::OpenOptions::new()
+    let file_handle = fs::OpenOptions::new()
         .create_new(true)
         .write(true)
         .open(&temp)?;
+    let mut writer = std::io::BufWriter::new(file_handle);
     let result = (|| -> Result<()> {
         serde_json::to_writer_pretty(&mut writer, data)?;
         writer.flush()?;

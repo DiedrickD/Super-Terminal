@@ -20,7 +20,25 @@ Jika aplikasi tidak menemukan CLI, ikuti panduan instalasi [Antigravity](https:/
 
 **Tab baru.** Klik **+** atau tekan **Ctrl+Shift+T** untuk membuka sesi baru dengan jenis terminal aktif. Saat memilih folder baru dari tab Antigravity atau Claude Code, sesi lama tetap berjalan dan aplikasi membuka tab baru di folder pilihan. Tekan **Ctrl+Tab** untuk berpindah dan **Ctrl+Shift+W** untuk menutup tab.
 
-## Super Terminal Rust 2.3.0 dari kode sumber
+## Notulis di Super Terminal Rust 2.4.0
+
+1. Buka **Notulis** di kanan atas atau tekan **Ctrl+Shift+N**. Pilih akun Codex yang sudah masuk, lalu klik **Aktifkan**. Notulis awalnya nonaktif.
+2. Buka tab Codex baru dan kirim prompt seperti biasa. Setelah jawaban selesai, Notulis memakai satu proses Codex terpisah untuk membuat **Kesimpulan**, **Konteks**, dan **Pertanyaan**. Pekerjaan dari beberapa tab diproses bergiliran. Terminal asal tetap bisa dipakai.
+3. Klik notifikasi Windows untuk membuka catatan. **Salin konteks** menyalin prompt dan rangkuman untuk dipakai saat melanjutkan pekerjaan. Pakai **Hanya tab aktif** atau **Buka tab asal** selama tab masih tersedia.
+
+**Model dan terminal lain** tersedia saat memilih akun dan di **Notulis → Pengaturan**. Kosongkan model untuk memakai bawaan Codex CLI atau isi ID model yang tersedia bagi akun tersebut dan pilih tingkat penalaran. Claude Code dan Antigravity memiliki pilihan terpisah. Buka tab baru setelah mengubah akun atau pilihan terminal. Pilih **Nonaktif** di daftar akun untuk berhenti. Perubahan akun atau pilihan terminal membatalkan antrean sebelumnya.
+
+**Notifikasi** menampilkan potongan prompt dan baris pertama ringkasan saat catatan siap. Coba **Uji notifikasi** untuk memeriksa pengaturan Windows. Matikan centang notifikasi jika orang lain bisa melihat layar. Jika pembuatan ringkasan gagal, Notulis menandai catatan sebagai cuplikan jawaban. Periksa login, kuota dan model akun pilihan.
+
+### Data dan batasan
+
+- Semua tab Codex baru dari semua profil serta terminal yang Anda centang mengirim prompt, jawaban akhir dan konteks sebelumnya ke akun Notulis. Setiap rangkuman memakai kuota akun itu. Aktifkan hanya untuk percakapan yang boleh dibagikan ke akun tersebut. Hindari rahasia. Tab PowerShell dan perintah login khusus tidak dicatat.
+- Notulis memakai pemicu saat jawaban selesai. Tab yang sudah berjalan dan riwayat sebelum aktivasi tidak dipindai. Konteks mengikuti profil, CLI dan ID percakapan yang sama selama catatannya masih tersedia. Batas masukan sekitar 8.000 karakter prompt dan 20.000 karakter jawaban. Untuk teks panjang, bagian awal dan akhir dipertahankan.
+- Komputer menyimpan hingga 100 catatan, termasuk prompt, sebagai teks JSON tanpa enkripsi tambahan di `%LOCALAPPDATA%\SuperTerminal\notulis.json`. **Hapus catatan** menghapus riwayat Notulis dan membatalkan antreannya. Riwayat masing-masing CLI tetap ada. Tutup aplikasi setelah antrean selesai agar pekerjaan yang tertunda tidak terputus.
+- [Codex](https://developers.openai.com/codex/config-advanced/) memakai `notify` khusus untuk tab yang dipantau. Ini menggantikan perintah `notify` lain selama tab berjalan. Batas panjang baris perintah Windows dapat membuat peristiwa yang sangat besar terlewat. [Claude Code](https://code.claude.com/docs/en/hooks) memakai `UserPromptSubmit` dan `Stop` lewat pengaturan sesi.
+- Jika Anda mencentang [Antigravity](https://antigravity.google/docs/hooks/?tab=cli), aplikasi menambahkan entri `super-terminal-notulis` di `%USERPROFILE%\.gemini\config\hooks.json` serta memakai `--no-server` pada tab baru. Pemicu hanya memproses tab bertanda dari Super Terminal dan mencari pasangan prompt serta jawaban terakhir dalam 4 MiB terakhir transkrip. Hapus centang sebelum memindahkan aplikasi agar entri itu dilepas. Versi CLI yang tidak mengirim data yang diperlukan bisa melewatkan catatan.
+
+## Super Terminal Rust 2.4.0 dari kode sumber
 
 Jika memakai paket dari [GitHub Releases](https://github.com/DiedrickD/Super-Terminal/releases), pilih versi 2.3.0 atau lebih baru untuk dukungan kedua CLI. Ekstrak seluruh isi ZIP dan buka **Super Terminal Rust.exe**. Biarkan `WebView2Loader.dll` di folder yang sama. Aplikasi memerlukan WebView2 Runtime.
 

@@ -101,6 +101,7 @@ fn allowed_env(key: &str, agent: Option<Agent>) -> bool {
                 | "RUST_LOG"
                 | "RUST_BACKTRACE"
                 | "CLAUDECODE"
+                | "ST_NOTULIS_TAB"
                 | "TERM"
                 | "COLORTERM"
                 | "PATH"

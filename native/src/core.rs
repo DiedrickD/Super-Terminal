@@ -38,6 +38,8 @@ pub enum Event {
     Prepared(String, u64, Result<Vec<codex::LocalTool>>),
     Exited(String, u32),
     Refresh,
+    Noted(Uuid, Option<String>),
+    OpenNotes,
     Stop,
 }
 struct Login {
@@ -53,6 +55,7 @@ struct Opening {
     cancel: Cancel,
 }
 pub struct Engine {
+    notulis: crate::notulis::Notulis,
     store: Store,
     bin: Option<PathBuf>,
     sink: Sink,
@@ -109,6 +112,7 @@ impl Engine {
             });
         }
         let mut app = Self {
+            notulis: crate::notulis::Notulis::load(&store.base, smoke),
             store,
             bin,
             sink,
@@ -130,11 +134,20 @@ impl Engine {
         app.refresh_all();
         loop {
             let deadline = app.dirty.unwrap_or(app.auto_check).min(app.auto_check);
+            let deadline = app.notulis.deadline(deadline);
             match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
                 Ok(Event::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 Ok(event) => app.handle(event),
                 Err(mpsc::RecvTimeoutError::Timeout) => (),
             }
+            app.notulis.tick(
+                &app.store,
+                &app.tabs,
+                &app.news,
+                app.bin.as_deref(),
+                &app.tx,
+                &app.sink,
+            );
             if app.dirty.is_some_and(|t| Instant::now() >= t) {
                 app.flush()
             }
@@ -441,6 +454,7 @@ impl Engine {
             self.running(&id) == 0 || close,
             "Konfirmasi penutupan terminal akun ini terlebih dahulu."
         );
+        self.notulis.before_remove(&id, &self.sink)?;
         let pending: Vec<_> = self
             .opening
             .iter()
@@ -597,6 +611,7 @@ impl Engine {
         let dir = &self.store.config.folder;
         ensure!(dir.is_dir(), "Pilih folder kerja yang masih tersedia.");
         let home = self.store.home(&profile)?;
+        let token = self.notulis.register(kind, &id, &profile)?;
         let tab = pty::open(
             pty::Request {
                 profile,
@@ -605,6 +620,7 @@ impl Engine {
                 home: &home,
                 bin: self.bin.as_deref(),
                 kind,
+                token: token.as_deref(),
                 skip,
                 cols: count(d, "cols", 80),
                 rows: count(d, "rows", 24),
@@ -623,8 +639,24 @@ impl Engine {
                 self.connected = true;
                 return Ok(Some(json!({
                     "state":self.snapshot(), "edge":codex::edge().is_some(), "version":self.version,
-                    "smoke":self.smoke, "smokeAgents":self.smoke && std::env::var_os("ST_TEST_AGENTS").is_some()
+                    "smoke":self.smoke,
+                    "smokeNotify":self.smoke && std::env::var_os("ST_TEST_NOTIFICATION").is_some(),
+                    "smokeAgents":self.smoke && std::env::var_os("ST_TEST_AGENTS").is_some()
                 })));
+            }
+            "notes" => return Ok(Some(self.notulis.state(d != "status"))),
+            "configureNotes" => self.notulis.configure(d, &self.news, &self.sink)?,
+            "clearNotes" => self.notulis.clear(&self.sink)?,
+            "testNotes" => {
+                ensure!(
+                    (!self.smoke || std::env::var_os("ST_TEST_NOTIFICATION").is_some())
+                        && self.sink.notify(
+                            "Uji Notulis",
+                            "Periksa tampilan notifikasi",
+                            "Notifikasi desktop siap."
+                        ),
+                    "Notifikasi Windows tidak tersedia."
+                );
             }
             "choose" => {
                 let id = id_of(d)?;
@@ -777,6 +809,10 @@ impl Engine {
                     }
                     self.publish();
                 }
+            }
+            Event::Noted(key, result) => self.notulis.finish(key, result, &self.sink),
+            Event::OpenNotes => {
+                self.sink.event("openNotes", Value::Null);
             }
             Event::Refresh => {
                 self.refresh_all();
