@@ -98,7 +98,7 @@ try {
     if ($live) {Write-Output "Versi $version siap saat aplikasi dibuka ulang. Sesi berjalan tetap aktif."}
     $licenses = Join-Path $destination 'licenses'
     New-Item -ItemType Directory -Path $licenses -Force | Out-Null
-    foreach($package in '@xterm/xterm','@xterm/addon-fit','lucide-static','@fontsource-variable/inter','@fontsource/jetbrains-mono') {
+    foreach($package in '@xterm/xterm','@xterm/addon-fit','@xterm/addon-webgl','lucide-static','@fontsource-variable/inter','@fontsource/jetbrains-mono') {
         $notice = Join-Path $licenses (($package -replace '/','-')+'.txt')
         Copy-Item -LiteralPath "..\node_modules\$package\LICENSE" -Destination $notice -Force
     }
@@ -130,6 +130,20 @@ try {
         $shortcut.Save()
         Write-Output $name
     }
+    # One desktop shortcut names the installed version. Older ones that open this program are replaced.
+    $desktop = [Environment]::GetFolderPath('Desktop')
+    foreach ($link in Get-ChildItem -LiteralPath $desktop -Filter 'Super Terminal *.lnk' -File) {
+        if ($link.BaseName -match '^Super Terminal \d+\.\d+\.\d+$' -and $shell.CreateShortcut($link.FullName).TargetPath -eq $exe) {
+            Remove-Item -LiteralPath $link.FullName
+        }
+    }
+    $shortcut = $shell.CreateShortcut((Join-Path $desktop "Super Terminal $version.lnk"))
+    $shortcut.TargetPath = $exe
+    $shortcut.WorkingDirectory = $env:USERPROFILE
+    $shortcut.Description = "Super Terminal $version"
+    $shortcut.IconLocation = "$exe,0"
+    $shortcut.Save()
+    Write-Output "Super Terminal $version.lnk"
 } finally {
     foreach($key in $previous.Keys){[Environment]::SetEnvironmentVariable($key,$previous[$key],'Process')}
     Pop-Location

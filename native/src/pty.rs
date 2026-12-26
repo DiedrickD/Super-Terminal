@@ -29,6 +29,8 @@ use windows::{
     core::{HSTRING, PWSTR},
 };
 
+/// Every agent opened here works without permission prompts, as the user asked.
+pub const SKIP: &str = "--dangerously-skip-permissions";
 pub const ACCESS: &str = r#"--no-daemon --sandbox danger-full-access --ask-for-approval never -c model_provider=\"openai\" -c forced_login_method=\"chatgpt\""#;
 
 fn pipe() -> Result<(File, File)> {
@@ -67,14 +69,7 @@ pub fn track_process(process: &impl AsRawHandle) -> Result<OwnedHandle> {
 }
 fn env_block(req: &Request<'_>) -> Vec<u16> {
     let mut block = Vec::new();
-    let mut pairs = launcher::environment(req.kind, req.bin, req.home);
-    if let Some(token) = req.token
-        && matches!(req.kind, Kind::Agent(launcher::Agent::Antigravity, _))
-    {
-        pairs.push(("ST_NOTULIS_TAB".into(), token.into()));
-        pairs.sort_by_cached_key(|(k, _)| k.to_ascii_uppercase());
-    }
-    for (k, v) in pairs {
+    for (k, v) in launcher::environment(req.kind, req.bin, req.home, req.own_login) {
         block.extend(k.encode_wide());
         block.push(b'=' as u16);
         block.extend(v.encode_wide());
@@ -103,27 +98,26 @@ impl Drop for Attributes {
         unsafe { DeleteProcThreadAttributeList(self.0) }
     }
 }
-fn codex_args(kind: &str, skip: &[codex::LocalTool]) -> Result<String> {
+const CHATGPT: &str = r#" -c forced_login_method=\"chatgpt\""#;
+fn codex_args(kind: &str, skip: &[codex::LocalTool], model: &str) -> Result<String> {
     ensure!(
         matches!(kind, "codex" | "resume"),
         "Jenis terminal tidak dikenal."
     );
-    let mut args = ACCESS.to_owned();
+    let mut args = ACCESS.to_owned() + model;
     for codex::LocalTool { name, command } in skip {
-        ensure!(
-            !name.is_empty()
-                && name
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
-            "Nama alat MCP tidak didukung. Gunakan Codex lengkap."
-        );
-        ensure!(
-            !command.is_empty()
-                && !command.ends_with('\\')
-                && !command.contains('"')
-                && !command.chars().any(char::is_control),
-            "Lokasi alat MCP tidak didukung. Gunakan Codex lengkap."
-        );
+        let named = !name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+        let safe = !command.is_empty()
+            && !command.ends_with('\\')
+            && !command.contains('"')
+            && !command.chars().any(char::is_control);
+        // Codex still starts a tool that cannot be named safely on a command line.
+        if !named || !safe {
+            continue;
+        }
         // Codex validates the transport before it merges project-only servers.
         // Supply the configured executable without copying its arguments or environment.
         let quoted = serde_json::to_string(command)?.replace('"', r#"\""#);
@@ -136,14 +130,70 @@ fn codex_args(kind: &str, skip: &[codex::LocalTool]) -> Result<String> {
     }
     Ok(args)
 }
+/// Identifiers and paths come from the engine. Prompts are single quoted arguments.
+fn target(req: &Request<'_>) -> String {
+    let mut args = String::new();
+    let agent = match req.kind {
+        Kind::Agent(agent, launcher::Action::Start) => Some(agent),
+        Kind::Codex => None,
+        _ => return args,
+    };
+    if let Some(id) = req.session {
+        args += &match agent {
+            None => format!(" resume {id}"),
+            Some(launcher::Agent::Claude) if req.fresh => format!(" --session-id {id}"),
+            Some(launcher::Agent::Claude) => format!(" --resume {id}"),
+            Some(launcher::Agent::Antigravity) => format!(" --conversation {id}"),
+        };
+    }
+    if let Some(prompt) = req.prompt {
+        let prompt = launcher::quote(prompt);
+        // Claude's --add-dir accepts several values, so the prompt must come before it.
+        args = match agent {
+            Some(launcher::Agent::Antigravity) => format!("{args} -i {prompt}"),
+            Some(_) => format!(" {prompt}{args}"),
+            None => format!("{args} {prompt}"),
+        };
+        if let (Some(_), Some(dir)) = (agent, req.packets) {
+            args += &format!(" --add-dir {}", launcher::quote(&dir.to_string_lossy()));
+        }
+    }
+    args
+}
+/// Model names reach a command line, so only plain names are accepted.
+pub fn valid_model(name: &str) -> bool {
+    name.is_empty()
+        || name.len() <= 60
+            && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b" ._:/[]()-".contains(&b))
+}
+fn model(req: &Request<'_>) -> String {
+    match req.model {
+        "" => String::new(),
+        name => format!(" --model {}", launcher::quote(name)),
+    }
+}
 fn command(req: &Request<'_>) -> Result<(PathBuf, String)> {
     match req.kind {
+        Kind::CodexLogin => Ok((
+            req.bin.context("Codex CLI tidak ditemukan.")?.to_path_buf(),
+            "login --device-auth".into(),
+        )),
         Kind::Shell => Ok((
             PathBuf::from(env::var_os("SystemRoot").context("SystemRoot tidak tersedia.")?)
                 .join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
             "-NoLogo -NoProfile".into(),
         )),
-        Kind::Agent(agent, action) => Ok((agent.find()?, agent.args(action).into())),
+        Kind::Agent(agent, action) => {
+            let args = agent.args(action);
+            let args = match action {
+                launcher::Action::Login(_) => args.into(),
+                _ => format!("{SKIP}{} {args}", model(req)).trim_end().to_owned(),
+            };
+            Ok((agent.find()?, args))
+        }
         Kind::Codex | Kind::Resume => Ok((
             req.bin.context("Codex CLI tidak ditemukan.")?.to_path_buf(),
             codex_args(
@@ -153,7 +203,9 @@ fn command(req: &Request<'_>) -> Result<(PathBuf, String)> {
                     "codex"
                 },
                 req.skip,
-            )?,
+                &model(req),
+            )?
+            .replace(if req.api { CHATGPT } else { "\0" }, ""),
         )),
     }
 }
@@ -186,6 +238,9 @@ fn spawn(
         let mut start = STARTUPINFOEXW::default();
         start.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
         start.lpAttributeList = attr.0;
+        // When this app was started from a script, its own redirected input would
+        // reach the child instead of the pseudoconsole. Empty handles prevent that.
+        start.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
         let mut info = PROCESS_INFORMATION::default();
         CreateProcessW(
             &HSTRING::from(exe),
@@ -220,6 +275,15 @@ enum Action {
 pub struct Tab {
     pub profile: String,
     pub kind: Kind,
+    pub dir: PathBuf,
+    pub project: String,
+    /// Known up front for Claude and resumed work, otherwise matched after a scan.
+    pub session: Option<String>,
+    pub started: u64,
+    pub state: String,
+    /// What a waiting agent needs from the user.
+    pub why: String,
+    pub busy_since: u64,
     _job: OwnedHandle,
     actions: Sender<Action>,
     pub ack: SyncSender<()>,
@@ -240,7 +304,16 @@ pub struct Request<'a> {
     pub home: &'a Path,
     pub kind: Kind,
     pub token: Option<&'a str>,
+    pub project: String,
+    pub session: Option<&'a str>,
+    /// The session ID is new instead of an existing conversation.
+    pub fresh: bool,
+    pub prompt: Option<&'a str>,
+    pub packets: Option<&'a Path>,
+    pub own_login: bool,
+    pub api: bool,
     pub skip: &'a [codex::LocalTool],
+    pub model: &'a str,
     pub cols: u64,
     pub rows: u64,
 }
@@ -248,9 +321,15 @@ pub fn open(req: Request, events: Sender<Event>, sink: Sink) -> Result<Tab> {
     let (exe, mut args) = command(&req)?;
     if let Some(token) = req.token {
         // Codex flags belong before the optional resume subcommand.
-        let extra = crate::notulis::hooks::args(req.kind, token)?;
+        let extra = crate::signals::args(token)?;
         args = format!("{extra} {args}");
     }
+    let rest = target(&req);
+    args = if matches!(req.kind, Kind::Agent(launcher::Agent::Claude, _)) {
+        format!("{} {args}", rest.trim_start())
+    } else {
+        args + &rest
+    };
     let (read_in, mut write_in) = pipe()?;
     let (mut read_out, write_out) = pipe()?;
     let console = Console(unsafe {
@@ -313,6 +392,15 @@ pub fn open(req: Request, events: Sender<Event>, sink: Sink) -> Result<Tab> {
     Ok(Tab {
         profile: req.profile,
         kind: req.kind,
+        dir: req.dir.into(),
+        project: req.project,
+        session: req
+            .session
+            .map(|id| format!("{}:{id}", req.kind.provider().name())),
+        started: codex::now(),
+        state: "open".into(),
+        why: String::new(),
+        busy_since: 0,
         _job: job,
         actions,
         ack,
@@ -348,7 +436,15 @@ mod tests {
                 home: &home,
                 kind: Kind::Codex,
                 token: None,
+                project: String::new(),
+                session: None,
+                fresh: false,
+                prompt: None,
+                packets: None,
+                own_login: false,
+                api: false,
                 skip: &skip,
+                model: &env::var("ST_BENCH_MODEL").unwrap_or_default(),
                 cols: 110,
                 rows: 32,
             },
@@ -358,6 +454,7 @@ mod tests {
         .unwrap();
         println!("Harness PID {}, skipped {}", std::process::id(), skip.len());
         let mut received = 0;
+        let mut seen = Vec::new();
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(25) {
             if let Ok(frame) = rx.recv_timeout(Duration::from_millis(100)) {
@@ -368,10 +465,12 @@ mod tests {
                     tab.input("\x1b[1;1R".into());
                 }
                 received += bytes.len();
+                seen.extend_from_slice(&bytes);
                 tab.ack.try_send(()).unwrap();
             }
             if let Ok(Event::Exited(_, code)) = events.try_recv() {
-                panic!("Codex exited early with code {code} after {received} bytes");
+                let seen = String::from_utf8_lossy(&seen).replace('\x1b', "~");
+                panic!("Codex exited early with code {code}: {seen}");
             }
         }
         drop(tab);
@@ -380,10 +479,65 @@ mod tests {
         println!("Received {received} bytes");
     }
     #[test]
-    fn only_explicit_qualified_server_ids_can_be_overridden() {
-        assert_eq!(codex_args("codex", &[]).unwrap(), ACCESS);
+    fn conversations_and_prompts_use_each_cli_syntax() {
+        let path = Path::new(r"C:\Data App");
+        let line = |kind: &str, session, fresh, prompt| {
+            target(&Request {
+                profile: String::new(),
+                id: String::new(),
+                dir: path,
+                bin: None,
+                home: path,
+                kind: Kind::parse(kind).unwrap(),
+                token: None,
+                project: String::new(),
+                session,
+                fresh,
+                prompt,
+                packets: Some(path),
+                own_login: false,
+                api: false,
+                skip: &[],
+                model: "",
+                cols: 80,
+                rows: 24,
+            })
+        };
+        assert_eq!(line("codex", Some("id"), false, None), " resume id");
+        assert_eq!(line("codex", None, false, Some("a \"b\"")), r#" "a \"b\"""#);
+        assert_eq!(line("claude", Some("id"), false, None), " --resume id");
         assert_eq!(
-            codex_args("resume", &[]).unwrap(),
+            line("claude", Some("id"), true, Some("baca")),
+            r#" "baca" --session-id id --add-dir "C:\Data App""#
+        );
+        assert_eq!(
+            line("antigravity", None, false, Some("baca")),
+            r#" -i "baca" --add-dir "C:\Data App""#
+        );
+        assert_eq!(
+            line("antigravity", Some("id"), false, None),
+            " --conversation id"
+        );
+        for kind in ["shell", "claude-login", "resume", "claude-continue"] {
+            assert_eq!(line(kind, Some("id"), false, Some("x")), "");
+        }
+        assert!(ACCESS.contains(CHATGPT));
+        assert_eq!(
+            codex_args("codex", &[], " --model \"x\"").unwrap(),
+            format!("{ACCESS} --model \"x\"")
+        );
+        for name in ["", "opus", "claude-opus-5-6[1m]", "Gemini 3 Pro (High)"] {
+            assert!(valid_model(name));
+        }
+        for name in ["-x", "a\"b", "a&b", " a", "a\n"] {
+            assert!(!valid_model(name));
+        }
+    }
+    #[test]
+    fn only_explicit_qualified_server_ids_can_be_overridden() {
+        assert_eq!(codex_args("codex", &[], "").unwrap(), ACCESS);
+        assert_eq!(
+            codex_args("resume", &[], "").unwrap(),
             format!("{ACCESS} resume")
         );
         let tool = |name: &str, command: &str| codex::LocalTool {
@@ -393,7 +547,8 @@ mod tests {
         assert_eq!(
             codex_args(
                 "resume",
-                &[tool("chrome-devtools", r"C:\Program Files\node.exe")]
+                &[tool("chrome-devtools", r"C:\Program Files\node.exe")],
+                ""
             )
             .unwrap(),
             format!(
@@ -401,10 +556,16 @@ mod tests {
             )
         );
         for invalid in ["", "x.y", "a --other", "foo=bar", "x\"y"] {
-            assert!(codex_args("codex", &[tool(invalid, "cmd")]).is_err());
+            assert_eq!(
+                codex_args("codex", &[tool(invalid, "cmd")], "").unwrap(),
+                ACCESS
+            );
         }
         for invalid in ["", "node\nnext", "node\" --flag", "folder\\"] {
-            assert!(codex_args("codex", &[tool("rea", invalid)]).is_err());
+            assert_eq!(
+                codex_args("codex", &[tool("rea", invalid)], "").unwrap(),
+                ACCESS
+            );
         }
     }
 }

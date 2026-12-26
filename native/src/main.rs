@@ -1,10 +1,16 @@
 #![windows_subsystem = "windows"]
+mod accounts;
 mod codex;
 mod core;
 mod desktop;
+mod digest;
+mod journal;
 mod launcher;
-mod notulis;
+mod projects;
 mod pty;
+mod recap;
+mod sessions;
+mod signals;
 mod store;
 use anyhow::{Context, Result};
 use std::{env, fs, path::PathBuf, time::Instant};
@@ -39,9 +45,9 @@ fn start(smoke: bool, begin: Instant) -> Result<()> {
     desktop::run(store, codex::find().ok(), smoke, begin)
 }
 fn main() {
-    if env::args_os().nth(1).is_some_and(|s| s == "--notulis-hook") {
+    if env::args_os().nth(1).is_some_and(|s| s == "--signal-hook") {
         // A missing/closed inbox must never block the agent or open another UI.
-        let _ = notulis::hooks::receive();
+        let _ = signals::receive();
         return;
     }
     let begin = Instant::now();

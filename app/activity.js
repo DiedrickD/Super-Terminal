@@ -29,6 +29,7 @@ const activity=(()=>{
       // Reading the result may produce idle. Keep the outcome visible
       // until the next turn. An idle event alone never implies success.
       if(next==='ready' && ['done','error'].includes(tab.activity))return true;
+      tab.why=next==='waiting'&&{permission:'Beri izin di terminal',auth:'Masuk lagi ke layanan yang diminta',question:'Jawab pertanyaan agen'}[/(?:^|:)kind=([^:]+)/.exec(data)?.[1]]||'';
       tab.activity=next;
       change();
       return true;

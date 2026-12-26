@@ -1,14 +1,13 @@
 'use strict';
 const stage=$('#stage');
 const colors={
-  background:'#0f1217',foreground:'#e6eaf0',cursor:'#8deac9',cursorAccent:'#10271b',
-  black:'#23282c',brightBlack:'#878f99',red:'#fa9189',brightRed:'#ffaca2',
-  green:'#9ce6af',brightGreen:'#b0efbd',yellow:'#e9c288',brightYellow:'#ffe1ab',
-  blue:'#8ab6f2',brightBlue:'#afcafa',magenta:'#d6a1df',brightMagenta:'#e7b7ec',
-  cyan:'#88d7d9',brightCyan:'#a9eced',white:'#e0e4e7',brightWhite:'#fafafa',
-  selectionBackground:'#38564b',selectionInactiveBackground:'#293b37'
+  background:'#0f0f10',foreground:'#e4e4e6',cursor:'#ededee',cursorAccent:'#0f0f10',
+  black:'#28282b',brightBlack:'#88888e',red:'#e88b82',brightRed:'#f5a79f',
+  green:'#a3c9a0',brightGreen:'#bcdcb8',yellow:'#dcbd86',brightYellow:'#edd3a4',
+  blue:'#95b3d9',brightBlue:'#b3cbea',magenta:'#c4a5cc',brightMagenta:'#d8bfdf',
+  cyan:'#96c4c6',brightCyan:'#b4dadb',white:'#d8d8db',brightWhite:'#fafafa',
+  selectionBackground:'#45454b',selectionInactiveBackground:'#303034'
 };
-const modeName=t=>isCodex(t.kind)?(t.light?'hemat':'lengkap'):'';
 let apiReady=false;
 let runtime;
 function ensureRuntime() {
@@ -34,98 +33,193 @@ function fit(tab=selected()) {
   tab.fitted=size;
 }
 new ResizeObserver(()=>fit()).observe(stage);
+// The GPU renderer halves the work of busy screens but costs memory, so only the
+// terminal on screen has one. It starts after the first paint, never before it.
+let gpuTimer,gpuTab;
+function dropGpu() {
+  const old=gpuTab;
+  gpuTab=null;
+  old?.gpu?.dispose();
+  if(old)old.gpu=null;
+}
+function useGpu(t) {
+  clearTimeout(gpuTimer);
+  if(gpuTab===t)return;
+  gpuTimer=setTimeout(()=>{
+    dropGpu();
+    if(!t||t.noGpu||!panes.has(t.id)||view!=='terminal'||t.id!==activeTab||!window.WebglAddon)return;
+    try {
+      const addon=new WebglAddon.WebglAddon();
+      // Without a working GPU the terminal keeps its normal renderer.
+      addon.onContextLoss(()=>{t.noGpu=true;if(gpuTab===t)dropGpu();});
+      t.term.loadAddon(addon);
+      t.gpu=addon;
+      gpuTab=t;
+    } catch {t.noGpu=true;}
+  },t?350:3000);
+}
 function zoom(n) {
   fontSize=n===0?14:Math.min(26,Math.max(10,fontSize+n));
-  $('#zoom').textContent=fontSize;
-  $('#grow').disabled=fontSize===26;
-  $('#shrink').disabled=fontSize===10;
   fit();
 }
-// Keep each header alive across profile switches. Updating a status must
-// not re-fit the PTY, move keyboard focus, or scroll another tab into view.
-function caption(t,name=t.label) {
-  const key=[name,t.activity||'open',t.dir].join('\n');
-  if(t.captionKey===key)return;
-  t.captionKey=key;
-  t.label=name;
-  const b=t.header.firstElementChild;
-  while(b.childElementCount>1)b.lastElementChild.remove();
-  const title=tabCaption(b,t,name);
-  hint(t.header.lastElementChild,'Tutup '+title);
+const isLogin=t=>t.kind.includes('-login');
+function tabTitle(t) {
+  if(t.kind==='shell')return 'PowerShell';
+  if(isLogin(t))return 'Masuk ke '+providers[t.provider].name;
+  return rowOf(t.session)?.title||t.name||'Percakapan baru';
+}
+function tabStanding(t) {
+  if(t.exited)return t.activity==='error'?['need','Berhenti karena error']:['idle','Sudah berhenti'];
+  if(t.opening)return ['run','Membuka…'];
+  if(t.kind==='shell'||isLogin(t))return ['idle',isLogin(t)?'Ikuti petunjuk di terminal':'Terbuka'];
+  const r=rowOf(t.session);
+  if(r&&(t.activity!=='open'||t.provider==='antigravity')) {
+    const [kind,label]=standing(r);
+    if(t.activity!=='open'||kind==='run')return [kind,label];
+  }
+  if(t.activity==='running')return t.why?['need',t.why]:['run','Sedang berjalan'];
+  if(t.activity==='waiting'||t.why)return ['need',t.why||'Menunggu jawabanmu'];
+  if(t.activity==='error')return ['need',t.why||'Berhenti karena error'];
+  if(t.activity==='done')return t.read?['idle','Selesai menjawab']:['new','Baru selesai menjawab'];
+  return ['idle','Siap'];
+}
+/** Sidebar, badge and terminal header all use the same state. */
+function drawSide() {
+  const tabs=[...panes.values()],box=$('#terminals');
+  $('#no-terminals').hidden=tabs.length>0;
+  for(const [i,t] of tabs.entries()) {
+    const [kind,label]=tabStanding(t),title=tabTitle(t),owner=account(t.profile)?accountName(account(t.profile)):'';
+    if(!t.header) {
+      t.header=el('div','term');
+      t.header.append(button('','',()=>showTab(t),'pick'),button('','x',()=>closeTab(t),'icon'));
+    }
+    const on=view==='terminal'&&t.id===activeTab;
+    const key=[kind,label,title,on,owner].join('|');
+    if(t.headerKey!==key) {
+      t.headerKey=key;
+      t.header.className='term '+kind+(on?' on':'');
+      const b=t.header.firstElementChild;
+      b.replaceChildren(mark(kind),two(title,label+' · '+owner));
+      b.setAttribute('aria-current',String(on));
+      b.title=title+' · '+label+' · '+t.dir;
+      hint(t.header.lastElementChild,'Tutup '+title);
+    }
+    if(box.children[i]!==t.header)box.insertBefore(t.header,box.children[i]||null);
+  }
+  while(box.childElementCount>tabs.length)box.lastElementChild.remove();
+  space.stars=tabs.filter(t=>!t.exited).map(t=>tabStanding(t)[0]);
+  const count=accountAlerts().length+tabs.filter(t=>tabStanding(t)[0]==='need').length+work.rows.filter(r=>!tabOf(r.key)&&!crashOf(r.key)&&standing(r)[0]==='need').length;
+  const stuck=blocked().length,jam=$('#home .stuck');
+  jam.hidden=!stuck;
+  jam.textContent=stuck;
+  jam.title=stuck+' pekerjaan terblokir';
+  const badge=$('#home .badge:not(.stuck)');
+  badge.hidden=!count;
+  badge.textContent=count;
+  badge.title=count+' hal butuh kamu (Ctrl+Shift+J)';
+  $('#home').setAttribute('aria-current',String(view==='home'));
+  drawBar();
+}
+function drawBar() {
+  const t=view==='terminal'&&selected(),bar=$('#term-bar');
+  if(!t)return;
+  const [kind,label]=tabStanding(t),r=rowOf(t.session),p=account(t.profile);
+  const sub=[label,r&&named(r),t.kind!=='shell'&&p&&accountName(p),t.model,shortPath(t.dir)].filter(Boolean).join(' · ');
+  const key=[t.id,tabTitle(t),kind,sub,!!r].join('|');
+  if(bar.dataset.key===key)return;
+  bar.dataset.key=key;
+  const text=two(tabTitle(t),sub);
+  text.title=t.dir;
+  bar.replaceChildren(mark(kind),text,...(r?[button('Lihat rekap','',()=>{showHome();pick(r.key);},'link')]:[]),...(r&&!t.exited?[swap(t,r)]:[]),
+    hint(button('','x',()=>closeTab(t),'icon'),'Tutup terminal (Ctrl+Shift+W)'));
+}
+function show(next) {
+  view=next;
+  document.body.dataset.view=next;
+  $('#work').hidden=next!=='home';
+  $('#terminal').hidden=next!=='terminal';
+  $('#journal').hidden=next!=='journal';
+  $('#log').setAttribute('aria-current',String(next==='journal'));
+  for(const t of panes.values())t.node.hidden=next!=='terminal'||t.id!==activeTab;
+  api.visible(next==='terminal'?activeTab:'');
+  useGpu(next==='terminal'?selected():null);
+  if(next==='home')drawWork();else drawSide();
+  if(next==='journal')fire(drawJournal)();
+}
+function showHome() {show('home');}
+function showTab(t) {
+  if(!panes.has(t.id))return;
+  activeTab=t.id;
+  t.seen=Date.now();
+  t.read=true;
+  if(t.kind!=='shell'&&!isLogin(t))choose(t.profile);
+  show('terminal');
+  // Letters first drawn while hidden were measured as zero wide.
+  if(t.ready&&!t.gpu)t.term._core?._renderService?.handleDevicePixelRatioChange?.();
+  fit(t);
+  focusTerminal();
+  t.header?.scrollIntoView({block:'nearest'});
+  $('.acct.on')?.scrollIntoView({block:'nearest'});
 }
 function activityChanged(t) {
-  caption(t);
-  const card=[...$('#accounts').children].find(node=>node.dataset.id===t.profile);
-  if(card)refreshBadge(card,t.profile);
-  if(dialog.open && dialogKey==='compare'){
-    const row=[...$('#body').querySelectorAll('[data-account]')].find(n=>n.dataset.account===t.profile);
-    row?.querySelector('.live')?.replaceWith(liveStatus({id:t.profile}));
-  }
-}
-function drawTabs() {
-  const tab=selected(),counts=new Map();
-  const strip=$('#tabs');
-  let index=0;
-  for (const item of panes.values()) {
-    if(item.node.hidden!==(item!==tab))item.node.hidden=item!==tab;
-    if (item.profile!==state.active) continue;
-    const label=[tabName(item.kind),modeName(item)].filter(Boolean).join(' ');
-    const count=(counts.get(label)||0)+1;
-    counts.set(label,count);
-    if(!item.header) {
-      item.header=el('div','tab');
-      item.header.append(button('',tabIcon(item.kind),()=>selectTab(item),'tab-name'),
-        button('','x',()=>closeTab(item),'icon'));
-    }
-    item.header.classList.toggle('on',item===tab);
-    item.header.firstElementChild.setAttribute('aria-pressed',String(item===tab));
-    caption(item,label+(count>1?' '+count:''));
-    if(strip.children[index]!==item.header)strip.insertBefore(item.header,strip.children[index]||null);
-    index++;
-  }
-  while(strip.childElementCount>index)strip.lastElementChild.remove();
-  showEmpty();
-  drawStatus();
-  if(index>1)tab?.header.scrollIntoView({block:'nearest',inline:'nearest'});
-  fit(tab);
-}
-function selectTab(t) {
-  if(!panes.has(t.id)||t.profile!==state.active)return;
-  lastTab.set(t.profile,t.id);
-  drawTabs();
-  focusTerminal();
+  if(t.why!==t.screen)t.screen='';
+  t.read=view==='terminal'&&t.id===activeTab&&document.hasFocus();
+  api.activity({id:t.id,state:t.activity,why:t.why||''});
+  drawWork();
+  if((view!=='terminal'||t.id!==activeTab)&&document.hasFocus()&&['waiting','error'].includes(t.activity))
+    notice(tabTitle(t)+': '+tabStanding(t)[1].toLowerCase()+'.',button('Buka','',()=>showTab(t),'btn'));
 }
 function dispose(t) {
   if(!panes.has(t.id))return;
+  if(t.session)closed.set(t.session,Date.now());
+  const ids=[...panes.keys()],i=ids.indexOf(t.id);
+  if(gpuTab===t)dropGpu();
   panes.delete(t.id);
   t.term.dispose();
   t.node.remove();
-  if (lastTab.get(t.profile)===t.id) {
-    const other=forProfile(t.profile).at(-1);
-    if(other) lastTab.set(t.profile,other.id);
-    else lastTab.delete(t.profile);
-  }
-  drawTabs();drawAccounts();focusTerminal();
+  t.header?.remove();
+  if(activeTab!==t.id)return drawWork();
+  const next=panes.get(ids[i+1]||ids[i-1]);
+  activeTab='';
+  if(next&&view==='terminal')showTab(next);
+  else showHome();
 }
 async function closeTab(t) {
   if(!t||!panes.has(t.id))return;
   if(t.exited)return dispose(t);
-  if(t.opening){await api.close(t.id);if(panes.has(t.id))dispose(t);return;}
-  const body=modal('Tutup tab '+tabName(t.kind)+'?',{
-    key:'close',ok:'Tutup tab',negative:true,
-    submit:async()=>{await api.close(t.id);dispose(t);}
-  });
-  paragraph(body,'Proses yang berjalan di tab ini akan berhenti. Sesi akun tetap tersimpan.');
+  const [kind]=tabStanding(t);
+  if(t.opening||kind!=='run'&&t.activity!=='running'&&t.kind!=='shell'&&!isLogin(t)){await api.close(t.id);return dispose(t);}
+  const body=modal('Hentikan dan tutup?',{key:'close',ok:'Hentikan dan tutup',negative:true,
+    submit:async()=>{await api.close(t.id);dispose(t);}});
+  paragraph(body,t.kind==='shell'?'Perintah yang masih berjalan di PowerShell ini akan berhenti.':
+    isLogin(t)?'Proses masuk akun akan dibatalkan.':'Agen masih bekerja. Percakapannya tetap tersimpan dan bisa dilanjutkan nanti.');
 }
-async function openTab(kind,light=isCodex(kind)) {
-  const p=current();
-  if (!p || p.removing || state.login?.id===p.id) return notice('Profil sedang diubah.');
-  if (isCodex(kind) && p.status!=='ready') return notice('Pilih akun Plus yang sudah masuk.');
-  const folder=state.folder;
+/** Continue the same work with another account: position, prompts and folder state go along. */
+function swap(t,r) {
+  const b=button('Pindah akun','chevron-down',()=>{
+    if(t.activity==='running'||tabStanding(t)[0]==='run')return notice('Tunggu agen selesai, atau tekan Esc di terminal untuk menghentikannya dulu.');
+    if(!usable().some(p=>p.id!==t.profile))return notice('Belum ada akun lain yang masuk.',button('Tambah akun','',()=>login(),'btn'));
+    popup(b,usable().filter(p=>p.id!==t.profile).sort((a,b)=>!!a.limits?.blocked-!!b.limits?.blocked).map(p=>[accountName(p)+(p.limits?.blocked?' · dibatasi':p.limits?.five?' · '+percent(p.limits.five):''),providers[p.provider].icon,
+      ()=>openTab({kind:'agent',account:p.id,model:modelOf(p.id),session:r.key,name:r.title})]));
+  },'link');
+  b.title='Lanjutkan pekerjaan ini dengan akun lain';
+  return b;
+}
+async function openTab(options) {
+  // A second click while the first is still opening must not start another agent.
+  const once=options.session||[options.kind,options.account,options.folder].join('|');
+  if(starting.has(once))return;
+  starting.add(once);
+  // Without a conversation only a double click is stopped, not a second terminal.
+  if(!options.session)setTimeout(()=>starting.delete(once),500);
+  try {await launch(options);}
+  finally {if(options.session)starting.delete(once);}
+}
+async function launch(options) {
+  const {kind,account:id,model='',session,folder,name,unblocked=false}=options;
+  const p=account(id);
+  if(!p||p.removing||state.login?.id===p.id)throw new Error('Akun ini sedang masuk atau keluar. Tunggu sebentar, lalu coba lagi.');
   await ensureRuntime();
-  if (p.id!==state.active || folder!==state.folder || current().removing || state.login?.id===p.id) {
-    return notice('Profil atau folder berubah. Buka kembali terminal.');
-  }
   const node=el('div','pane');
   const term=new Terminal({
     fontFamily:getComputedStyle(document.documentElement).getPropertyValue('--mono').trim(),fontSize,lineHeight:1.2,fontWeight:400,fontWeightBold:650,
@@ -134,23 +228,36 @@ async function openTab(kind,light=isCodex(kind)) {
     windowsPty:{backend:'conpty',buildNumber:22621},minimumContrastRatio:3,
     screenReaderMode:false,scrollOnUserInput:true,scrollOnEraseInDisplay:true
   });
-  const t={id:api.uuid(),profile:p.id,dir:state.folder,kind,light,node,term,opening:true,fit:new FitAddon.FitAddon()};
+  const t={id:api.uuid(),profile:p.id,provider:p.provider,session,name,model,dir:folder||rowOf(session)?.folder||state.folder,kind,node,term,
+    activity:'open',started:Date.now(),seen:Date.now(),options,opening:true,fit:new FitAddon.FitAddon()};
   term.loadAddon(t.fit);
-  if(light)node.dataset.opening='';
+  t.loading=el('div','loading');
+  t.loading.append(el('div','sky'),'Membuka '+(kind==='shell'?'PowerShell':providers[p.provider].name)+'…');
   panes.set(t.id,t);
   stage.append(node);
-  selectTab(t);
+  node.append(t.loading);
+  showTab(t);
+  space.show(t.loading.firstElementChild);
   try {
     term.open(node);
     watchActivity(t,activityChanged);
     t.ready=true;
     fit(t);
-    term.onData(chunk=>{ if(!t.exited && t===selected())api.input({id:t.id,chunk}); });
+    term.onData(chunk=>{
+      // Replies to the agent's own questions must arrive from hidden terminals too.
+      if(t.exited)return;
+      api.input({id:t.id,chunk});
+      // Claude reports a permission prompt but not its answer.
+      if(chunk.includes('\r'))t.told='';
+      if(t.provider==='claude' && t.activity==='waiting' && !t.why?.startsWith('Jawab') && /^[\r1-9yn]/.test(chunk)) {t.why='';t.activity='running';activityChanged(t);}
+      // Claude does not report that Esc stopped it.
+      if(t.provider==='claude' && (chunk==='\x1b'||chunk==='\x03') && ['running','waiting'].includes(t.activity)) {t.why='';t.activity='ready';activityChanged(t);}
+    });
     term.onResize(({cols,rows})=>{if(!t.exited && t===selected()) api.resize({id:t.id,cols,rows});});
     term.attachCustomKeyEventHandler(e=>{
       if (e.altKey && !e.ctrlKey && /^[1-9]$/.test(e.key)) return false;
       if (e.ctrlKey && (['Tab','-','=','+','0'].includes(e.key) ||
-        (e.shiftKey && ['t','p','l','b','w','c','v','n',...agentKeys].includes(e.key.toLowerCase()))))return false;
+        (e.shiftKey && ['t','p','b','w','c','v','h','j','f','k','y'].includes(e.key.toLowerCase()))))return false;
       return e.key!=='F1';
     });
     node.addEventListener('contextmenu',e=>{
@@ -158,17 +265,77 @@ async function openTab(kind,light=isCodex(kind)) {
       if (term.hasSelection()) copySelected();
       else pasteSelected();
     });
-    t.dir=await api.open({id:t.id,profile:t.profile,kind,light,cols:term.cols,rows:term.rows});
+    const opened=await api.open({id:t.id,account:p.id,kind,model,session,folder,unblocked,cols:term.cols,rows:term.rows});
     if(!panes.has(t.id))return;
+    t.dir=opened.dir;
     t.opening=false;
-    delete node.dataset.opening;
+    if(opened.notice)notice(opened.notice);
     api.resize({id:t.id,cols:term.cols,rows:term.rows});
     if(t===selected()) {fit(t);focusTerminal();}
-    drawStatus();
+    drawSide();
   } catch(error) {
-    dispose(t);
-    throw error;
+    if(!panes.has(t.id))return; // Closed on purpose while opening.
+    ended(t,error.message);
   }
+}
+/** A stopped terminal says why and offers the way back. */
+function ended(t,message) {
+  t.exited=true;
+  t.opening=false;
+  if(t.activity==='open')t.activity='error';
+  t.loading?.remove();
+  const box=el('div','ended',message),again=button('Buka lagi','rotate-cw',()=>{
+    const {options}=t;
+    dispose(t);
+    return openTab({...options,unblocked:false,folder:t.dir,session:rowOf(t.session)?t.session:options.session});
+  });
+  box.append(again,hint(button('','x',()=>dispose(t),'icon'),'Tutup terminal'));
+  t.node.append(box);
+  drawWork();
+}
+/**
+ * Some requests never reach the agent's own status: folder trust, sign-in, or Chrome asking
+ * to be debugged. Read the last lines on screen once the output has been quiet for a moment.
+ */
+const asks=[
+  [/do you trust|trust (this|the) (folder|files|workspace|directory|contents)/i,'Beri izin membuka folder ini'],
+  [/(allow|permission|permit).{0,60}(chrome|browser|debugg)|remote debugging/i,'Beri izin akses Chrome'],
+  [/(sign|log) ?in (with|to|again)|select login method/i,'Masuk ke akun di terminal'],
+  [/\(y\/n\)|\[y\/n\]|do you want to|would you like to|allow (this|once|command)|approve/i,'Beri persetujuan di terminal']
+];
+const choosing=/\((y\/n|Y\/n|y\/N)\)|\[(y\/n|Y\/n|y\/N)\]|Enter to (confirm|select)/;
+// Only tool calls such as "Calling chrome-devtools.list_pages(" or "browser - open (MCP)".
+const browsing=/^\W*(calling\s+)?[\w-]*(chrome|playwright|browser)[\w-]*(\.\w+\(| - \w+ ?\(MCP\))/im;
+function screenAsk(t) {
+  const b=t.term.buffer.active,end=b.baseY+t.term.rows,lines=[];
+  for(let n=end-1;n>=b.baseY&&lines.length<16;n--) {
+    const line=b.getLine(n)?.translateToString(true).trimEnd();
+    if(line)lines.unshift(line);
+  }
+  const text=lines.join('\n');
+  const menu=(text.match(/^[\s│|❯›>]*\d[.)] /gm)||[]).length>1&&/^[\s│|]*[❯›>]\s*\d[.)] /m.test(text);
+  if(menu||choosing.test(text))for(const [test,label] of asks)if(test.test(text))return label;
+  // Chrome shows its own dialog while the agent only looks busy.
+  const call=t.activity==='running'&&browsing.exec(text)?.[0];
+  if(!call){t.browse=null;return '';}
+  if(t.browse?.call!==call)t.browse={call,at:Date.now()};
+  return Date.now()-t.browse.at>15000?'Cek Chrome, mungkin ada izin debug yang menunggu':'';
+}
+function look(t) {
+  t.look=0;
+  if(!panes.has(t.id)||t.exited||t.opening||t.kind==='shell'||isLogin(t))return;
+  const found=screenAsk(t);
+  if(t.browse)lookSoon(t,5000);
+  if(found===(t.screen||''))return;
+  // Reasons that came from the agent itself stay until its state changes.
+  if(!t.why||t.why===t.screen)t.why=found;
+  t.screen=found;
+  if(found&&t.why===found&&t.told!==found){t.told=found;api.attention({id:t.id,why:found});}
+  drawWork();
+}
+/** At most one look a second, however much is printed. */
+function lookSoon(t,ms=1000) {
+  if(!t.look)t.look=setTimeout(look,ms,t);
 }
 function copySelected() {
   const t=selected();
@@ -185,26 +352,37 @@ async function pasteSelected() {
   }catch(e){notice(e.message)}
 }
 function cycle() {
-  const list=forProfile(state.active);
-  if (list.length) selectTab(list[(list.indexOf(selected())+1)%list.length]);
+  const list=[...panes.values()];
+  if(list.length)showTab(list[(list.indexOf(selected())+(view==='terminal'?1:0))%list.length]||list[0]);
+}
+/** Everything that waits, always in the same order, so repeated presses visit all of it. */
+function nextAttention() {
+  const tabs=[...panes.values()],items=[];
+  for(const kind of ['need','block','new'])items.push(...tabs.filter(t=>tabStanding(t)[0]===kind).map(t=>[t.id,()=>showTab(t)]));
+  for(const kind of ['need','block'])items.push(...work.rows.filter(r=>!tabOf(r.key)&&!crashOf(r.key)&&standing(r)[0]===kind).map(r=>[r.key,()=>{showHome();pick(r.key);}]));
+  const here=view==='terminal'?activeTab:picked,at=items.findIndex(([id])=>id===here);
+  if(items.length>1||items.length&&at<0)return items[(at+1)%items.length][1]();
+  if(accountAlerts().length){showHome();$('#list').scrollTop=0;return $('.alert')?.focus();}
+  notice(items.length?'Hanya ini yang menunggu kamu.':'Tidak ada yang menunggu kamu.');
 }
 function toggleSide() {
-  const collapsed=document.body.classList.toggle('collapse');
-  $('#sidebar').setAttribute('aria-expanded',String(!collapsed));
+  document.body.classList.toggle('collapse');
   fit();focusTerminal();
 }
 function onState(next) {
-  const changed=!state || next.active!==state.active;
-  const hasLogin=state?.login;
+  const hadLogin=state?.login;
   state=next;
-  if (!apiReady)return;
-  if (!hasLogin && state.login) waiting();
-  else if(!state.login && dialogKey==='waiting') dialog.close();
+  for(const row of state.tabs) {
+    const t=panes.get(row.id);
+    // The first answer tells which conversation a new Codex or Antigravity tab holds.
+    if(t)t.session=row.session||undefined;
+  }
+  if(!apiReady)return;
+  if(!hadLogin&&state.login)waiting();
+  else if(!state.login&&dialogKey==='waiting')dialog.close();
   drawAccounts();
-  if(changed) {
-    drawTabs();focusTerminal();
-    $('.profile.selected')?.scrollIntoView({block:'nearest'});
-  } else {showEmpty();drawStatus();}
+  space.still=state.motion===false;
+  drawWork();
 }
 api.listen('output',({id,bytes})=>{
   const t=panes.get(id);
@@ -216,61 +394,69 @@ api.listen('output',({id,bytes})=>{
     buf=new Uint8Array(binary.length);
     for(let i=0;i<buf.length;i++)buf[i]=binary.charCodeAt(i);
   }
+  t.loading?.remove();
+  t.loading=null;
   t.term.write(buf,()=>api.ack({id}));
+  lookSoon(t);
 });
 api.listen('exit',({id,exitCode})=>{
   const t=panes.get(id);
   if(!t)return;
+  t.loading?.remove();
   const message=activity.finish(t,exitCode);
-  t.term.writeln('\r\n\x1b[90m'+message+'. Klik + untuk memulai sesi baru.\x1b[0m');
-  drawTabs();drawAccounts();
+  if(t.session)closed.set(t.session,Date.now());
+  if(isLogin(t)&&exitCode===0) {
+    dispose(t);
+    return notice('Selesai. Akun sedang diperiksa.');
+  }
+  ended(t,t.activity==='error'?'Terminal berhenti karena error (kode '+exitCode+'). Pesannya ada di atas.':message+'.');
 });
-api.listen('notice',notice);
+api.listen('activity',({id,state:next,why})=>{
+  const t=panes.get(id);
+  if(!t||t.exited)return;
+  t.why=why||(next==='waiting'?t.why:'')||'';
+  t.activity=next;
+  activityChanged(t);
+});
+api.listen('reveal',id=>{const t=panes.get(id);if(t)showTab(t);else showHome();});
+api.listen('notice',message=>notice(message));
 api.listen('state',onState);
-$('#guide').onclick=help;
-$('#compare').onclick=compare;
-$('#access').onclick=permission;
-$('#billing').onclick=()=>links('billing');
-$('#usage').onclick=()=>links('usage');
-$('#sidebar').onclick=toggleSide;
-$('#add').onclick=()=>login();
-$('#refresh').onclick=fire(()=>api.refresh());
-$('#shrink').onclick=()=>zoom(-1);
-$('#grow').onclick=()=>zoom(1);
-$('#zoom').onclick=()=>zoom(0);
-$('#shell').onclick=fire(()=>openTab('shell'));
+addEventListener('focus',()=>{const t=view==='terminal'&&selected();if(t&&!t.read){t.read=true;drawWork();}});
+$('#home').onclick=showHome;
+$('#settings').onclick=()=>settings();
 document.addEventListener('keydown',e=>{
   if (dialog.open || !apiReady || e.isComposing)return;
   const key=e.key.toLowerCase();
   const run=fn=>{e.preventDefault();e.stopPropagation();fire(fn)();};
-  if (key==='escape'&&!pop.hidden) return run(()=>{pop.hidden=true;focusTerminal();});
-  if (key==='f1')return run(help);
+  if (key==='escape'&&!pop.hidden) return run(()=>{pop.hidden=true;if(popFrom?.isConnected)popFrom.focus();else focusTerminal();});
+  if (key==='escape'&&view==='home'&&document.body.classList.contains('reading')) return run(()=>pick(''));
+  if (key==='f1')return run(()=>settings());
   if (e.altKey && !e.ctrlKey && /^[1-9]$/.test(key)) {
-    const p=state.profiles[Number(key)-1];
-    if(p)return run(()=>switchTo(p.id));
+    const p=listed()[Number(key)-1];
+    if(p)return run(()=>useAccount(p));
   }
   if(!e.ctrlKey || e.altKey)return;
   if (key==='tab') return run(cycle);
   if(['=','+','-','0'].includes(key))return run(()=>zoom(key==='-'?-1:key==='0'?0:1));
   if (!e.shiftKey)return;
-  const agent=agents.find(a=>a.key===key);
-  if(agent)return run(()=>openTab(agent.kind));
-  const handler={t:newTerminal,n:()=>$('#notulis').click(),p:()=>openTab('shell'),b:toggleSide,l:compare,
-    c:copySelected,v:pasteSelected,w:()=>closeTab(selected())}[key];
+  const handler={t:()=>spawn(),k:jump,y:()=>show('journal'),h:showHome,j:nextAttention,f:()=>{showHome();pick('');$('#search').select();},p:()=>openShell(),b:toggleSide,
+    c:copySelected,v:pasteSelected,w:()=>view==='terminal'&&closeTab(selected())}[key];
   if(handler)run(handler);
 },true);
 (async()=>{
-  const init=await api.state();
+  init=await api.state();
   edge=init.edge;
   apiReady=true;
-  const data=state||init.state;
-  state=null;
-  onState(data);
+  work=init.work;
+  loaded=work.rows.length>0;
+  onState(state||init.state);
+  showHome();
+  space.nova();
   api.ready();
-  if(init.smoke)window.runSmokeTest(init.smokeAgents,init.smokeNotify);
+  if(!loaded)api.work().catch(failed);
+  if(init.smoke)window.runSmokeTest(init.smokeAgents);
 })().catch(e=>{
-  $('#empty-title').textContent='Aplikasi belum siap';
-  $('#empty-note').textContent=e.message;
+  $('#list').textContent='Aplikasi belum siap. '+e.message;
   api.ready();
-  window.chrome.webview.postMessage({method:'uiError',data:{message:e.message}});
+  window.chrome.webview.postMessage({method:'uiError',data:{message:e.message,line:e.stack}});
 });

@@ -5,6 +5,43 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Provider {
+    Codex,
+    Claude,
+    Antigravity,
+}
+impl Provider {
+    pub const ALL: [Self; 3] = [Self::Codex, Self::Claude, Self::Antigravity];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Codex => "codex",
+            Self::Claude => "claude",
+            Self::Antigravity => "antigravity",
+        }
+    }
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Codex => "Codex",
+            Self::Claude => "Claude Code",
+            Self::Antigravity => "Antigravity",
+        }
+    }
+    /// The account that shares its login with the CLI outside this app.
+    pub fn builtin(self) -> &'static str {
+        match self {
+            Self::Codex => "default",
+            other => other.name(),
+        }
+    }
+    pub fn parse(s: &str) -> Result<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|p| p.name() == s)
+            .context("Penyedia akun tidak dikenal.")
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Agent {
     Antigravity,
@@ -12,37 +49,63 @@ pub enum Agent {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Login {
+    Browser,
+    Console,
+    Sso,
+    Code,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Start,
     Continue,
-    Login,
+    Login(Login),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Codex,
     Resume,
+    /// Sign in with a device code, for browsers on another device.
+    CodexLogin,
     Shell,
     Agent(Agent, Action),
 }
 
 impl Kind {
     pub fn parse(s: &str) -> Result<Self> {
+        use Action::*;
         Ok(match s {
             "codex" => Self::Codex,
             "resume" => Self::Resume,
+            "codex-login-code" => Self::CodexLogin,
             "shell" => Self::Shell,
-            "antigravity" => Self::Agent(Agent::Antigravity, Action::Start),
-            "antigravity-continue" => Self::Agent(Agent::Antigravity, Action::Continue),
-            "antigravity-login" => Self::Agent(Agent::Antigravity, Action::Login),
-            "claude" => Self::Agent(Agent::Claude, Action::Start),
-            "claude-continue" => Self::Agent(Agent::Claude, Action::Continue),
-            "claude-login" => Self::Agent(Agent::Claude, Action::Login),
+            "antigravity" => Self::Agent(Agent::Antigravity, Start),
+            "antigravity-continue" => Self::Agent(Agent::Antigravity, Continue),
+            "antigravity-login" => Self::Agent(Agent::Antigravity, Login(self::Login::Browser)),
+            "antigravity-login-code" => Self::Agent(Agent::Antigravity, Login(self::Login::Code)),
+            "claude" => Self::Agent(Agent::Claude, Start),
+            "claude-continue" => Self::Agent(Agent::Claude, Continue),
+            "claude-login" => Self::Agent(Agent::Claude, Login(self::Login::Browser)),
+            "claude-login-console" => Self::Agent(Agent::Claude, Login(self::Login::Console)),
+            "claude-login-sso" => Self::Agent(Agent::Claude, Login(self::Login::Sso)),
             _ => bail!("Jenis terminal tidak dikenal."),
         })
     }
     pub fn is_codex(self) -> bool {
         matches!(self, Self::Codex | Self::Resume)
+    }
+    pub fn is_login(self) -> bool {
+        matches!(self, Self::CodexLogin | Self::Agent(_, Action::Login(_)))
+    }
+    /// PowerShell keeps the environment of the selected Codex account.
+    pub fn provider(self) -> Provider {
+        match self {
+            Self::Agent(Agent::Claude, _) => Provider::Claude,
+            Self::Agent(Agent::Antigravity, _) => Provider::Antigravity,
+            _ => Provider::Codex,
+        }
     }
 }
 
@@ -51,8 +114,11 @@ impl Agent {
         match (self, action) {
             (_, Action::Start) => "",
             (_, Action::Continue) => "--continue",
-            (Self::Antigravity, Action::Login) => "login",
-            (Self::Claude, Action::Login) => "auth login",
+            (Self::Antigravity, Action::Login(Login::Code)) => "login --no-browser",
+            (Self::Antigravity, Action::Login(_)) => "login",
+            (Self::Claude, Action::Login(Login::Console)) => "auth login --console",
+            (Self::Claude, Action::Login(Login::Sso)) => "auth login --sso",
+            (Self::Claude, Action::Login(_)) => "auth login --claudeai",
         }
     }
 
@@ -67,6 +133,29 @@ impl Agent {
             format!("{title} tidak ditemukan. Pasang {exe} lalu buka ulang Super Terminal.")
         })
     }
+}
+
+pub fn git() -> Option<PathBuf> {
+    let local = env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join(r"Git\cmd"));
+    find_exe("git.exe", local, &env::var_os("PATH").unwrap_or_default())
+}
+
+// Quote a single argv element for CreateProcessW, including JSON containing quotes.
+pub fn quote(s: &str) -> String {
+    let mut out = String::from("\"");
+    let mut slashes = 0;
+    for c in s.chars() {
+        if c == '\\' {
+            slashes += 1;
+            continue;
+        }
+        out.push_str(&"\\".repeat(if c == '"' { slashes * 2 + 1 } else { slashes }));
+        slashes = 0;
+        out.push(c);
+    }
+    out.push_str(&"\\".repeat(slashes * 2));
+    out.push('"');
+    out
 }
 
 // A project's working directory must never participate in executable lookup.
@@ -101,14 +190,19 @@ fn allowed_env(key: &str, agent: Option<Agent>) -> bool {
                 | "RUST_LOG"
                 | "RUST_BACKTRACE"
                 | "CLAUDECODE"
-                | "ST_NOTULIS_TAB"
                 | "TERM"
                 | "COLORTERM"
                 | "PATH"
         )
 }
 
-pub fn environment(kind: Kind, bin: Option<&Path>, home: &Path) -> Vec<(OsString, OsString)> {
+/// `own_login` marks an extra Claude account with its own configuration folder.
+pub fn environment(
+    kind: Kind,
+    bin: Option<&Path>,
+    home: &Path,
+    own_login: bool,
+) -> Vec<(OsString, OsString)> {
     let agent = match kind {
         Kind::Agent(agent, _) => Some(agent),
         _ => None,
@@ -129,6 +223,19 @@ pub fn environment(kind: Kind, bin: Option<&Path>, home: &Path) -> Vec<(OsString
         )
         .unwrap_or(path);
         pairs.push(("CODEX_HOME".into(), home.as_os_str().into()));
+    }
+    if agent == Some(Agent::Claude) && own_login {
+        // These variables outrank the stored login and would select another account.
+        pairs.retain(|(k, _)| {
+            !matches!(
+                k.to_string_lossy().to_ascii_uppercase().as_str(),
+                "ANTHROPIC_API_KEY"
+                    | "ANTHROPIC_AUTH_TOKEN"
+                    | "CLAUDE_CODE_OAUTH_TOKEN"
+                    | "CLAUDE_CONFIG_DIR"
+            )
+        });
+        pairs.push(("CLAUDE_CONFIG_DIR".into(), home.as_os_str().into()));
     }
     pairs.extend([
         ("Path".into(), path),
@@ -160,13 +267,26 @@ mod tests {
             );
             assert_eq!(
                 Kind::parse(&format!("{name}-login")).unwrap(),
-                Kind::Agent(agent, Action::Login)
+                Kind::Agent(agent, Action::Login(Login::Browser))
             );
             assert_eq!(agent.args(Action::Start), "");
             assert_eq!(agent.args(Action::Continue), "--continue");
         }
-        assert_eq!(Agent::Antigravity.args(Action::Login), "login");
-        assert_eq!(Agent::Claude.args(Action::Login), "auth login");
+        for (name, args) in [
+            ("antigravity-login", "login"),
+            ("antigravity-login-code", "login --no-browser"),
+            ("claude-login", "auth login --claudeai"),
+            ("claude-login-console", "auth login --console"),
+            ("claude-login-sso", "auth login --sso"),
+        ] {
+            let kind = Kind::parse(name).unwrap();
+            let Kind::Agent(agent, action) = kind else {
+                panic!()
+            };
+            assert!(kind.is_login());
+            assert_eq!(agent.args(action), args);
+        }
+        assert_eq!(Kind::parse("codex-login-code").unwrap(), Kind::CodexLogin);
         for invalid in [
             "",
             "cmd",
@@ -225,8 +345,27 @@ mod tests {
                 kind,
                 Some(Path::new(r"C:\bin\codex.exe")),
                 Path::new("test-home"),
+                false,
             );
             assert_eq!(env.iter().any(|(k, _)| k == "CODEX_HOME"), agent.is_none());
         }
+    }
+
+    #[test]
+    fn extra_claude_accounts_have_their_own_folder() {
+        let kind = Kind::Agent(Agent::Claude, Action::Start);
+        let dir = |own| {
+            environment(kind, None, Path::new("akun"), own)
+                .into_iter()
+                .find(|(k, _)| k == "CLAUDE_CONFIG_DIR")
+                .map(|(_, v)| v)
+        };
+        assert_eq!(dir(true), Some("akun".into()));
+        assert_ne!(dir(false), Some("akun".into()));
+    }
+
+    #[test]
+    fn quoting_survives_command_line_parsing() {
+        assert_eq!(quote(r#"a "b" c\"#), r#""a \"b\" c\\""#);
     }
 }

@@ -15,16 +15,13 @@ fn main() {
     let runtime = [
         read("../node_modules/@xterm/xterm/lib/xterm.js"),
         read("../node_modules/@xterm/addon-fit/lib/addon-fit.js"),
+        read("../node_modules/@xterm/addon-webgl/lib/addon-webgl.js"),
         "Boolean(window.Terminal && window.FitAddon?.FitAddon)".to_owned(),
     ]
     .join("\n;\n");
     fs::write(out.join("terminal-runtime.js"), runtime).unwrap();
-    let mut styles = read("../node_modules/@xterm/xterm/css/xterm.css")
-        + "\n"
-        + &read("ui/native.css").replace(
-            "horizon.svg",
-            &format!("data:image/svg+xml;base64,{}", encode("ui/horizon.svg")),
-        );
+    let mut styles =
+        read("../node_modules/@xterm/xterm/css/xterm.css") + "\n" + &read("ui/native.css");
     for font in [
         "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
         "@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2",
@@ -39,9 +36,10 @@ fn main() {
         "../app/activity.js",
         "ui/bridge.js",
         "ui/ui.js",
-        "../app/launchers.js",
+        "ui/space.js",
+        "ui/accounts.js",
+        "ui/work.js",
         "ui/terminal.js",
-        "ui/notulis.js",
         "ui/smoke.js",
     ] {
         let script = read(path).replace("</script", "<\\/script");

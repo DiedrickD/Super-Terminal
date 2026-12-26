@@ -36,6 +36,7 @@ const CLASS: windows::core::PCWSTR = w!("Local.SuperTerminal.Rust.2");
 const TITLE: windows::core::PCWSTR = w!("Super Terminal Rust");
 static BUSY: AtomicBool = AtomicBool::new(false);
 thread_local! {
+    static READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static MINIMIZED: Cell<bool> = const { Cell::new(false) };
     static VIEW:RefCell<Option<ICoreWebView2Controller>>=const{RefCell::new(None)};
     static EVENTS:RefCell<Option<mpsc::Sender<Event>>>=const{RefCell::new(None)};
@@ -61,10 +62,10 @@ impl Sink {
         (Self { window: 0, output }, rx)
     }
 
-    pub fn notify(&self, source: &str, prompt: &str, summary: &str) -> bool {
+    /// `blocked` shows the Windows warning icon, so blockers stand out from results.
+    pub fn notify(&self, title: &str, prompt: &str, summary: &str, blocked: bool) -> bool {
         let hwnd = HWND(self.window as _);
         let mut data = tray(hwnd);
-        let title = format!("Selesai · {source}");
         let prompt = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
         let summary = summary
             .lines()
@@ -73,21 +74,20 @@ impl Sink {
         let body = format!("{}\n{}", short(&prompt, 86), short(summary, 165));
         unsafe {
             data.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
-            data.hIcon = LoadIconW(
-                Some(HINSTANCE(GetModuleHandleW(None).unwrap_or_default().0)),
-                windows::core::PCWSTR(1 as _),
-            )
-            .or_else(|_| LoadIconW(None, IDI_APPLICATION))
-            .unwrap_or_default();
+            data.hIcon = icon();
             data.uCallbackMessage = NOTES;
-            data.szTip = wide("Super Terminal · Notulis");
+            data.szTip = wide("Super Terminal");
             let _ = Shell_NotifyIconW(NIM_ADD, &data);
             data.uFlags = NIF_INFO;
-            data.szInfoTitle = wide(&title);
+            data.szInfoTitle = wide(title);
             data.szInfo = wide(&body);
-            data.dwInfoFlags = NIIF_INFO;
+            data.dwInfoFlags = if blocked { NIIF_WARNING } else { NIIF_INFO };
             Shell_NotifyIconW(NIM_MODIFY, &data).as_bool()
         }
+    }
+    /// The user is already looking at this window.
+    pub fn focused(&self) -> bool {
+        unsafe { GetForegroundWindow() == HWND(self.window as _) && self.window != 0 }
     }
     pub fn busy(&self, v: bool) {
         BUSY.store(v, Ordering::Release);
@@ -247,7 +247,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                 let _ = SetForegroundWindow(hwnd);
                 EVENTS.with_borrow(|tx| {
                     if let Some(tx) = tx {
-                        let _ = tx.send(Event::OpenNotes);
+                        let _ = tx.send(Event::Clicked);
                     }
                 });
                 return LRESULT(0);
@@ -305,6 +305,18 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
         DefWindowProcW(hwnd, msg, w, l)
     }
 }
+/// The installer names the icon itself, so take the first one in the program file.
+fn icon() -> HICON {
+    let path = std::env::current_exe().unwrap_or_default();
+    let mut found = HICON::default();
+    unsafe {
+        ExtractIconExW(&HSTRING::from(path.as_path()), 0, Some(&mut found), None, 1);
+        if found.is_invalid() {
+            found = LoadIconW(None, IDI_APPLICATION).unwrap_or_default();
+        }
+    }
+    found
+}
 fn window(smoke: bool) -> Result<HWND> {
     unsafe {
         let instance = HINSTANCE(GetModuleHandleW(None)?.0);
@@ -313,13 +325,12 @@ fn window(smoke: bool) -> Result<HWND> {
         } else {
             CLASS
         };
-        let icon = LoadIconW(Some(instance), windows::core::PCWSTR(1 as _)).unwrap_or_default();
-        let brush = CreateSolidBrush(windows::Win32::Foundation::COLORREF(0x17120f));
+        let brush = CreateSolidBrush(windows::Win32::Foundation::COLORREF(0x100f0f));
         let class = WNDCLASSW {
             hInstance: instance,
             lpfnWndProc: Some(wnd_proc),
             lpszClassName: name,
-            hIcon: icon,
+            hIcon: icon(),
             hCursor: LoadCursorW(None, IDC_ARROW)?,
             hbrBackground: brush,
             ..Default::default()
@@ -358,6 +369,13 @@ fn window(smoke: bool) -> Result<HWND> {
             (&raw const dark).cast(),
             4,
         );
+        // Same tone as the sidebar.
+        let tone = 0x000b0a0au32;
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, (&raw const tone).cast(), 4);
+        // The window is there at once, and the interface fills it when ready.
+        if !smoke {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+        }
         Ok(hwnd)
     }
 }
@@ -375,7 +393,9 @@ fn controller(hwnd: HWND, dir: &Path) -> Result<ICoreWebView2Controller> {
             Ok(())
         }),
     )?;
-    let env = rx.recv()?.context("WebView2 tidak tersedia.")?;
+    let env = rx.recv()?.context(
+        "WebView2 tidak tersedia. Pasang WebView2 Runtime, lalu buka lagi Super Terminal.",
+    )?;
     let (tx, rx) = mpsc::channel();
     CreateCoreWebView2ControllerCompletedHandler::wait_for_async_operation(
         Box::new(move |handler| unsafe {
@@ -395,8 +415,8 @@ fn controller(hwnd: HWND, dir: &Path) -> Result<ICoreWebView2Controller> {
             .SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
                 A: 255,
                 R: 15,
-                G: 18,
-                B: 23,
+                G: 15,
+                B: 16,
             })?;
         c.SetIsVisible(true)?;
         let web = c.CoreWebView2()?;
@@ -518,6 +538,7 @@ pub fn run(store: Store, bin: Option<PathBuf>, smoke: bool, start: Instant) -> R
                         }
                         "ready" if !ready => {
                             ready = true;
+                            READY.set(true);
                             let _ = fs::write(&log, start.elapsed().as_millis().to_string());
                             if !smoke {
                                 let _ = ShowWindow(hwnd, SW_SHOW);
@@ -583,7 +604,7 @@ pub fn run(store: Store, bin: Option<PathBuf>, smoke: bool, start: Instant) -> R
                 }));
             } else if msg.message == WM_TIMER && msg.hwnd == hwnd && msg.wParam.0 == timer {
                 let _ = KillTimer(Some(hwnd), timer);
-                if smoke || !IsWindowVisible(hwnd).as_bool() {
+                if smoke || !READY.get() {
                     if !smoke {
                         MessageBoxW(
                             None,
