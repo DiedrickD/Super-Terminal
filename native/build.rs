@@ -39,6 +39,7 @@ fn main() {
         "../app/activity.js",
         "ui/bridge.js",
         "ui/ui.js",
+        "../app/launchers.js",
         "ui/terminal.js",
         "ui/smoke.js",
     ] {

@@ -103,6 +103,20 @@ try {
         Copy-Item -LiteralPath "..\node_modules\$package\LICENSE" -Destination $notice -Force
     }
     $shell = New-Object -ComObject WScript.Shell
+    # The old read-only preview refuses login and profile changes. Redirect its
+    # original desktop shortcut without stopping any terminals still using it.
+    $previewLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Super Terminal 2.2.2 - Pratinjau.lnk'
+    $previewExe = Join-Path $env:LOCALAPPDATA 'SuperTerminal\Preview-2.2.2\Super Terminal Preview.exe'
+    if ((Test-Path -LiteralPath $previewLink -PathType Leaf) -and -not (Get-Item -LiteralPath $previewLink).LinkType) {
+        $preview = $shell.CreateShortcut($previewLink)
+        if ($preview.TargetPath -eq $previewExe -and -not $preview.Arguments) {
+            $preview.TargetPath = $exe
+            $preview.Description = 'Super Terminal Rust - jendela utama untuk terminal dan login akun'
+            $preview.IconLocation = "$exe,0"
+            $preview.Save()
+            Write-Output "Pintasan Pratinjau kini membuka Super Terminal Rust. Jendela lama tetap berjalan."
+        }
+    }
     foreach ($folder in @([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Programs'),$root)) {
         $name = Join-Path $folder 'Super Terminal Rust.lnk'
         $shortcut = $shell.CreateShortcut($name)

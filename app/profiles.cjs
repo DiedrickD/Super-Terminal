@@ -78,7 +78,7 @@ class Profiles {
       active:this.active, folder:this.folder,
       login:this.login ? {id:this.login.id,name:this.row(this.login.id).name} : null,
       profiles:this.rows.map(p=>{
-        const info=this.runtime.get(p.id) || {status:'checking'};
+        const info=this.runtime.get(p.id) || {status:this.bin?'checking':'missing'};
         return {id:p.id,name:p.name,manualDate:p.manualDate,...info,
           busy:this.pending.has(p.id) || this.removing.has(p.id) || this.login?.id===p.id};
       })
@@ -120,6 +120,7 @@ class Profiles {
   }
   refresh(id) {
     this.row(id);
+    if (!this.bin) return Promise.resolve();
     if (this.login?.id===id || this.removing.has(id)) return Promise.resolve();
     if (this.pending.has(id)) return this.pending.get(id);
     const task=this.check(id).catch(()=>{
@@ -176,6 +177,7 @@ class Profiles {
     } finally {client.close();}
   }
   async startLogin({id,name,privateWindow},openBrowser) {
+    if (!this.bin) throw new Error('Codex CLI belum terpasang. Pasang @openai/codex lalu buka ulang aplikasi.');
     if (this.login) throw new Error('Selesaikan login yang sedang berjalan.');
     if (id) {
       this.row(id);
@@ -240,6 +242,7 @@ class Profiles {
     a.finish(false,note);
   }
   async remove(id) {
+    if (!this.bin) throw new Error('Codex CLI diperlukan untuk mengeluarkan akun.');
     if (id==='default') throw new Error('Profil bawaan juga digunakan oleh Codex di luar aplikasi.');
     this.row(id);
     if (this.login?.id===id || this.pending.has(id) || this.removing.has(id)) throw new Error('Profil sedang digunakan.');

@@ -6,7 +6,7 @@ fn fixture() -> (Scratch, Engine) {
     let store = Store::load(tmp.0.clone(), &tmp.0).unwrap();
     let engine = Engine {
         store,
-        bin: tmp.0.join("absent.exe"),
+        bin: Some(tmp.0.join("absent.exe")),
         sink: Sink::disconnected(),
         tx: mpsc::channel().0,
         smoke: true,
@@ -32,6 +32,40 @@ fn sample() -> Profile {
         manual_date: "2027-05-05".into(),
         owner: "previous".into(),
     }
+}
+
+#[test]
+fn additional_terminals_do_not_require_codex_or_chatgpt() {
+    let (_dir, mut app) = fixture();
+    for status in ["checking", "signedOut", "other", "offline", "missing"] {
+        if status == "missing" {
+            app.bin = None;
+        }
+        app.news.insert("default".into(), json!({"status":status}));
+        let mut data = json!({"profile":"default","id":Uuid::new_v4().to_string(),"light":true});
+        for kind in [
+            "antigravity",
+            "claude",
+            "antigravity-continue",
+            "claude-continue",
+            "antigravity-login",
+            "claude-login",
+            "shell",
+        ] {
+            data["kind"] = json!(kind);
+            assert!(!app.validate_open(&data).unwrap().is_codex());
+        }
+        for kind in ["codex", "resume", "cmd.exe", "claude --version"] {
+            data["kind"] = json!(kind);
+            assert!(app.validate_open(&data).is_err());
+        }
+    }
+    app.news.clear();
+    app.refresh_all();
+    assert_eq!(app.snapshot()["profiles"][0]["status"], "missing");
+    assert!(app.queue.is_empty() && app.refreshing.is_empty());
+    assert!(app.start_login(&json!({})).is_err());
+    assert!(app.remove("unknown".into(), 1, false).is_err());
 }
 
 #[test]

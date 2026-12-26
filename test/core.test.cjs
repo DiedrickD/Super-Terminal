@@ -6,6 +6,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
 const {Profiles,isDate}=require('../app/profiles.cjs');
+const {agentCommand,agentFor,terminalEnvironment}=require('../app/agents.cjs');
 const {quota,terminalCommand,environment,validLoginURL,accountInfo,periodEnd,rpcError}=require('../app/codex.cjs');
 
 const plus={account:{type:'chatgpt',email:'one@example.invalid',planType:'plus'}};
@@ -89,6 +90,51 @@ test('credentials are not inherited from the shell, and the mode is scoped to th
 test('only official browser login addresses are accepted',()=>{
   assert(validLoginURL('https://auth.openai.com/oauth/authorize'));
   for(const url of ['https://auth.openai.com.example.test','http://auth.openai.com','file:///c:/file','https://a@chatgpt.com','https://chatgpt.com:8400/','not-a-url'])assert(!validLoginURL(url));
+});
+test('agent commands use fixed executables and only the requested continuation option',t=>{
+  const {root}=fixture(t);
+  const source={LOCALAPPDATA:root,USERPROFILE:root,Path:'.;relative'};
+  for(const [kind,folder,file] of [['antigravity','agy/bin','agy.exe'],['claude','.local/bin','claude.exe']]) {
+    const exe=path.join(root,folder,file);
+    assert.throws(()=>agentCommand(kind,source),/tidak ditemukan/);
+    fs.mkdirSync(path.dirname(exe),{recursive:true});
+    fs.writeFileSync(exe,'');
+    assert.deepEqual(agentCommand(kind,source),{exe,args:[]});
+    assert.deepEqual(agentCommand(kind+'-continue',source),{exe,args:['--continue']});
+    assert.deepEqual(agentCommand(kind+'-login',source),{exe,args:kind==='claude'?['auth','login']:['login']});
+    assert.equal(agentCommand(kind,{Path:'"'+path.dirname(exe)+'"'}).exe,exe);
+  }
+  for(const invalid of ['claude --version','agy.exe','antigravity-continue & exit','__proto__']) {
+    assert.equal(agentFor(invalid),null);
+    assert.throws(()=>terminalCommand('codex.exe',invalid),/tidak dikenal/);
+  }
+});
+test('each agent uses its own environment without the active Codex profile',()=>{
+  const source={Path:'normal',Codex_Home:'other',OPENAI_API_KEY:'ignore',ANTHROPIC_AUTH_TOKEN:'example',
+    Claude_Config_Dir:'claude',GEMINI_API_KEY:'gemini',ELECTRON_RUN_AS_NODE:'1',WEBVIEW2_USER_DATA_FOLDER:'dir'};
+  const claude=terminalEnvironment(source,'claude'), agy=terminalEnvironment(source,'antigravity');
+  for(const env of [claude,agy]) {
+    for(const name of ['Codex_Home','CODEX_HOME','OPENAI_API_KEY','ELECTRON_RUN_AS_NODE','WEBVIEW2_USER_DATA_FOLDER']) assert(!Object.hasOwn(env,name));
+    assert.equal(env.Path,'normal');
+    assert.equal(env.TERM,'xterm-256color');
+  }
+  assert.equal(claude.ANTHROPIC_AUTH_TOKEN,'example');
+  assert.equal(claude.Claude_Config_Dir,'claude');
+  assert.equal(claude.GEMINI_API_KEY,undefined);
+  assert.equal(agy.GEMINI_API_KEY,'gemini');
+  assert.equal(agy.ANTHROPIC_AUTH_TOKEN,undefined);
+  assert.equal(agy.Claude_Config_Dir,undefined);
+});
+test('missing Codex does not require a login or start an account client',async t=>{
+  const {root,options,calls}=fixture(t);
+  const p=new Profiles(root,null,()=>{},options);
+  await p.refreshAll();
+  assert.equal(p.snapshot().profiles[0].status,'missing');
+  await assert.rejects(p.startLogin({name:'Test'},()=>{}),/Codex CLI/);
+  assert.equal(p.snapshot().profiles.length,1);
+  assert.equal(calls.length,0);
+  assert.throws(()=>terminalCommand(null,'codex'),/Codex CLI/);
+  assert.equal(path.basename(terminalCommand(null,'shell').exe),'powershell.exe');
 });
 test('period is a display hint for the matching identity, independent of login expiry',t=>{
   const {home}=fixture(t);

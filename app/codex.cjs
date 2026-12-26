@@ -5,6 +5,7 @@ const os = require('node:os');
 const { spawn } = require('node:child_process');
 const readline = require('node:readline');
 const { EventEmitter } = require('node:events');
+const {agentFor,agentCommand,terminalEnvironment} = require('./agents.cjs');
 
 function findCodex() {
   const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
@@ -25,26 +26,26 @@ function findCodex() {
     const file = path.join(base, 'codex.exe');
     if (fs.existsSync(file)) return file;
   }
-  throw new Error('Codex CLI belum ditemukan. Pasang @openai/codex lewat npm lalu buka ulang aplikasi.');
+  return null;
 }
 
 function environment(home, bin, source = process.env) {
-  const env = {};
-  for (const [k,v] of Object.entries(source)) {
-    if (!/^(CODEX_|OPENAI_|CHATGPT_|ELECTRON_|NODE_OPTIONS$|NODE_PATH$|RUST_LOG$|RUST_BACKTRACE$|ANTHROPIC_API_KEY$)/i.test(k)) env[k] = v;
-  }
+  const env = terminalEnvironment(source);
+  if (!bin) return env;
   const key = Object.keys(env).find(k => k.toLowerCase() === 'path') || 'Path';
   const dir = path.dirname(bin);
   env[key] = [dir,path.resolve(dir,'..','codex-path'),env[key]].filter(Boolean).join(path.delimiter);
-  return { ...env, CODEX_HOME:home, TERM:'xterm-256color', COLORTERM:'truecolor' };
+  return { ...env, CODEX_HOME:home };
 }
 
 function terminalCommand(bin, kind) {
+  if (agentFor(kind)) return agentCommand(kind);
   if (kind === 'shell') return {
     exe: path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
     args: ['-NoLogo','-NoProfile']
   };
   if (!['codex','resume'].includes(kind)) throw new Error('Jenis terminal tidak dikenal.');
+  if (!bin) throw new Error('Codex CLI belum ditemukan. Pasang @openai/codex lalu buka ulang aplikasi.');
   const args = ['--no-daemon','--sandbox','danger-full-access','--ask-for-approval','never',
     '-c','model_provider="openai"','-c','forced_login_method="chatgpt"'];
   if (kind === 'resume') args.push('resume');
@@ -154,7 +155,7 @@ class Client extends EventEmitter {
     });
   }
   async init() {
-    await this.request('initialize',{clientInfo:{name:'super_terminal',title:'Super Terminal',version:'1.0.0'}});
+    await this.request('initialize',{clientInfo:{name:'super_terminal',title:'Super Terminal',version:require('../package.json').version}});
     this.child.stdin.write('{"method":"initialized"}\n');
   }
   close() {

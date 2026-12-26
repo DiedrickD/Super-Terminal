@@ -122,12 +122,14 @@ main{min-height:0;display:grid;grid-template-rows:43px minmax(0,1fr);min-width:0
 .xterm{height:100%}
 .xterm .xterm-viewport::-webkit-scrollbar{width:8px}
 .xterm .xterm-viewport{background-color:transparent}
-#empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center}
+#empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:safe center;padding:24px;text-align:center;overflow:auto}
 .empty-glyph{display:grid;place-items:center;width:48px;height:48px;border:1px solid #35443b;background:#1d2a23;color:var(--green);border-radius:13px;margin-bottom:20px}
 .empty-glyph svg{width:27px;height:27px}
 #empty h2{font-size:20px;letter-spacing:-.6px}
 #empty p{max-width:370px;line-height:1.55;margin:10px 0 20px;color:var(--muted)}
-#empty-buttons{gap:8px;flex-wrap:wrap;justify-content:center}
+#empty-buttons,#agent-buttons{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+#empty-buttons:not(:empty)+#agent-buttons{margin-top:10px}
+#agent-buttons .btn{min-width:135px}
 footer{background:#191b1e;border-top:1px solid var(--line);font-size:11.2px;color:#acb3bc}
 footer>div{gap:7px;white-space:nowrap}
 #sync{padding-left:20px;width:var(--side);height:100%;border-right:1px solid var(--line)}
@@ -145,8 +147,9 @@ footer>div{gap:7px;white-space:nowrap}
 body.collapse .work{grid-template-columns:minmax(0,1fr)}
 body.collapse aside,body.collapse #sync{display:none}
 dialog,#popover,#notice{color:var(--fg);background:#202328;border:1px solid #3a3f45;box-shadow:0 16px 42px #0006}
-#popover{position:fixed;z-index:9;min-width:196px;padding:5px;border-radius:9px}
+#popover{position:fixed;z-index:9;min-width:196px;padding:5px;border-radius:9px;max-height:calc(100dvh - 20px);overflow-y:auto}
 #popover button{justify-content:flex-start;display:flex;width:100%;height:34px;font-size:12.5px;gap:9px;border-radius:5px;padding:0 10px}
+#popover .group-start{border-top:1px solid #3a3f45;border-radius:0;margin-top:4px;padding-top:4px;height:38px}
 #popover button:hover{background:#33383f}
 #popover i{color:#bdc5cd}
 #popover .danger,#popover .danger i,#form-error,.danger{color:var(--warn)}

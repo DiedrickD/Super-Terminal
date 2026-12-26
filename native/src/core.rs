@@ -1,6 +1,7 @@
 use crate::{
     codex::{self, Cancel},
     desktop::Sink,
+    launcher::Kind,
     pty,
     store::{self, Profile, Store},
 };
@@ -53,7 +54,7 @@ struct Opening {
 }
 pub struct Engine {
     store: Store,
-    bin: PathBuf,
+    bin: Option<PathBuf>,
     sink: Sink,
     tx: Sender<Event>,
     smoke: bool,
@@ -93,19 +94,20 @@ mod tests;
 impl Engine {
     pub fn run(
         store: Store,
-        bin: PathBuf,
+        bin: Option<PathBuf>,
         sink: Sink,
         smoke: bool,
         tx: Sender<Event>,
         rx: mpsc::Receiver<Event>,
     ) {
-        let version_tx = tx.clone();
-        let path = bin.clone();
-        thread::spawn(move || {
-            if let Some(v) = codex::version(&path) {
-                let _ = version_tx.send(Event::Version(v));
-            }
-        });
+        if let Some(path) = bin.clone() {
+            let version_tx = tx.clone();
+            thread::spawn(move || {
+                if let Some(v) = codex::version(&path) {
+                    let _ = version_tx.send(Event::Version(v));
+                }
+            });
+        }
         let mut app = Self {
             store,
             bin,
@@ -180,11 +182,9 @@ impl Engine {
             .chain(draft)
             .map(|p| {
                 let id = &p.id;
-                let mut info = self
-                    .news
-                    .get(id)
-                    .cloned()
-                    .unwrap_or_else(|| json!({"status":"checking"}));
+                let mut info = self.news.get(id).cloned().unwrap_or_else(
+                    || json!({"status":if self.bin.is_some() {"checking"} else {"missing"}}),
+                );
                 info["id"] = json!(id);
                 info["name"] = json!(p.name);
                 info["manualDate"] = json!(p.manual_date);
@@ -226,7 +226,8 @@ impl Engine {
         }
     }
     fn enqueue(&mut self, id: String, priority: bool) {
-        if self.has_login(&id)
+        if self.bin.is_none()
+            || self.has_login(&id)
             || self.removing.contains_key(&id)
             || self.refreshing.contains_key(&id)
         {
@@ -248,6 +249,7 @@ impl Engine {
         self.pump();
     }
     fn pump(&mut self) {
+        let Some(bin) = &self.bin else { return };
         while self.refreshing.len() < 2 {
             let Some(id) = self.queue.pop_front() else {
                 break;
@@ -259,7 +261,7 @@ impl Engine {
                 continue;
             }
             let home = self.store.home(&id);
-            let (tx, bin, cancel) = (self.tx.clone(), self.bin.clone(), Cancel::default());
+            let (tx, bin, cancel) = (self.tx.clone(), bin.clone(), Cancel::default());
             self.refreshing.insert(id.clone(), cancel.clone());
             thread::spawn(move || {
                 let result = home.and_then(|home| {
@@ -316,6 +318,10 @@ impl Engine {
         self.publish();
     }
     fn start_login(&mut self, data: &Value) -> Result<()> {
+        let bin = self
+            .bin
+            .clone()
+            .context("Pasang Codex CLI lalu buka ulang Super Terminal.")?;
         ensure!(
             self.login.is_none(),
             "Selesaikan login yang sedang berjalan."
@@ -360,12 +366,7 @@ impl Engine {
             }
         }
         self.queue.retain(|x| x != &id);
-        let (bin, tx, cancel, smoke) = (
-            self.bin.clone(),
-            self.tx.clone(),
-            Cancel::default(),
-            self.smoke,
-        );
+        let (tx, cancel, smoke) = (self.tx.clone(), Cancel::default(), self.smoke);
         let private = data["privateWindow"] == true;
         self.login = Some(Login {
             id: id.clone(),
@@ -424,6 +425,10 @@ impl Engine {
     }
     fn remove(&mut self, id: String, reply: u64, close: bool) -> Result<()> {
         ensure!(
+            self.bin.is_some(),
+            "Codex CLI diperlukan untuk mengeluarkan akun."
+        );
+        ensure!(
             id != "default",
             "Profil bawaan juga digunakan oleh Codex utama."
         );
@@ -475,7 +480,11 @@ impl Engine {
                         "Berkas akun tidak aman."
                     );
                 }
-                codex::logout(&bin, &path, Cancel::default())
+                codex::logout(
+                    bin.as_deref().context("Codex CLI tidak ditemukan.")?,
+                    &path,
+                    Cancel::default(),
+                )
             });
             let _ = tx.send(Event::LoggedOut(id, result));
         });
@@ -502,7 +511,7 @@ impl Engine {
         self.publish();
         self.reply(reply, result);
     }
-    fn validate_open(&self, d: &Value) -> Result<()> {
+    fn validate_open(&self, d: &Value) -> Result<Kind> {
         let profile = field(d, "profile")?;
         self.store.index(&profile)?;
         ensure!(
@@ -513,17 +522,14 @@ impl Engine {
             !self.has_login(&profile) && !self.removing.contains_key(&profile),
             "Profil sedang diubah."
         );
-        let kind = field(d, "kind")?;
+        let kind = Kind::parse(&field(d, "kind")?)?;
         ensure!(
-            matches!(kind.as_str(), "shell" | "codex" | "resume"),
-            "Jenis terminal tidak dikenal."
-        );
-        ensure!(
-            kind == "shell"
-                || self
-                    .news
-                    .get(&profile)
-                    .is_some_and(|v| v["status"] == "ready"),
+            !kind.is_codex()
+                || self.bin.is_some()
+                    && self
+                        .news
+                        .get(&profile)
+                        .is_some_and(|v| v["status"] == "ready"),
             "Masuk dengan akun Plus terlebih dahulu."
         );
         let id = field(d, "id")?;
@@ -531,14 +537,14 @@ impl Engine {
             store::valid_id(&id) && !self.tabs.contains_key(&id) && !self.opening.contains_key(&id),
             "ID terminal tidak valid."
         );
-        Ok(())
+        Ok(kind)
     }
     fn prepare_open(&mut self, d: &Value, reply: u64) -> Result<()> {
         self.validate_open(d)?;
         let id = field(d, "id")?;
         let home = self.store.home(&field(d, "profile")?)?;
         let dir = self.store.config.folder.clone();
-        let bin = self.bin.clone();
+        let bin = self.bin.clone().context("Codex CLI tidak ditemukan.")?;
         let tx = self.tx.clone();
         let cancel = Cancel::default();
         self.opening.insert(
@@ -585,9 +591,8 @@ impl Engine {
         self.reply(reply, result);
     }
     fn open(&mut self, d: &Value, skip: &[codex::LocalTool]) -> Result<Value> {
-        self.validate_open(d)?;
+        let kind = self.validate_open(d)?;
         let profile = field(d, "profile")?;
-        let kind = field(d, "kind")?;
         let id = field(d, "id")?;
         let dir = &self.store.config.folder;
         ensure!(dir.is_dir(), "Pilih folder kerja yang masih tersedia.");
@@ -598,16 +603,15 @@ impl Engine {
                 id: id.clone(),
                 dir,
                 home: &home,
-                bin: &self.bin,
-                kind: &kind,
+                bin: self.bin.as_deref(),
+                kind,
                 skip,
                 cols: count(d, "cols", 80),
                 rows: count(d, "rows", 24),
             },
             self.tx.clone(),
             self.sink.clone(),
-        )
-        .context("Terminal tidak bisa dibuka. Periksa izin folder dan instalasi Codex.")?;
+        )?;
         self.tabs.insert(id, tab);
         self.publish();
         Ok(json!(dir))
@@ -617,9 +621,10 @@ impl Engine {
         match c.method.as_str() {
             "state" => {
                 self.connected = true;
-                return Ok(Some(
-                    json!({"state":self.snapshot(),"edge":codex::edge().is_some(),"version":self.version,"smoke":self.smoke}),
-                ));
+                return Ok(Some(json!({
+                    "state":self.snapshot(), "edge":codex::edge().is_some(), "version":self.version,
+                    "smoke":self.smoke, "smokeAgents":self.smoke && std::env::var_os("ST_TEST_AGENTS").is_some()
+                })));
             }
             "choose" => {
                 let id = id_of(d)?;
@@ -687,7 +692,9 @@ impl Engine {
                     return Ok(Some(json!(true)));
                 }
             }
-            "open" if d["light"] == true && d["kind"] != "shell" => {
+            "open"
+                if d["light"] == true && matches!(d["kind"].as_str(), Some("codex" | "resume")) =>
+            {
                 self.prepare_open(d, c.id)?;
                 return Ok(None);
             }
@@ -764,8 +771,10 @@ impl Engine {
             Event::Exited(id, code) => {
                 if let Some(tab) = self.tabs.remove(&id) {
                     self.sink.event("exit", json!({"id":id,"exitCode":code}));
-                    self.enqueue(tab.profile, true);
-                    self.pump();
+                    if tab.kind.is_codex() || tab.kind == Kind::Shell {
+                        self.enqueue(tab.profile, true);
+                        self.pump();
+                    }
                     self.publish();
                 }
             }

@@ -1,5 +1,5 @@
 'use strict';
-window.runSmokeTest=async()=>{
+window.runSmokeTest=async(testAgents)=>{
   const delay=ms=>new Promise(ok=>setTimeout(ok,ms));
   const report={pass:false};
   let step='initialize';
@@ -23,6 +23,13 @@ window.runSmokeTest=async()=>{
       if(panes.size||!$('#empty-buttons').textContent.includes('Codex hemat')||
         !$('#empty-buttons').textContent.includes('Codex lengkap'))throw new Error('auto launch or missing choices');
     }
+    step='terminal menu with Codex';
+    $('#menu').click();
+    for(const title of ['Codex hemat','Codex lengkap','Riwayat · lengkap','Antigravity','Claude Code','PowerShell']) {
+      if(![...pop.children].some(b=>b.textContent.trim()===title))throw new Error('missing '+title);
+    }
+    if(pop.getBoundingClientRect().bottom>innerHeight)throw new Error('menu overflow');
+    pop.hidden=true;
     step='manual resets and automatic schedules';
     const now=Date.now(), hour=3600000;
     const sample=(remaining,count,expiry)=>({...ready[0],checked:now,limits:{
@@ -73,6 +80,41 @@ window.runSmokeTest=async()=>{
     if(window.Terminal || window.FitAddon || runtime)throw new Error('eager terminal');
     if(!$('#shell') || $('#shell').disabled)throw new Error('PowerShell unavailable');
     report.lazyTerminal=true;
+    step='independent agent choices';
+    $('#menu').click();
+    for(const {kind,name} of agents){
+      if(!document.querySelector('#agent-buttons [data-kind="'+kind+'"]')||
+         !pop.textContent.includes('Lanjutkan '+name)||!pop.textContent.includes('Masuk ke '+name))throw new Error('missing '+name);
+    }
+    pop.hidden=true;
+    // Optional real CLI check. Do not submit input or log terminal contents.
+    if(testAgents) {
+      report.agents=[];
+      for(const {kind,name} of agents) {
+        step='start '+name;
+        $('#agent-buttons [data-kind="'+kind+'"]').click();
+        await until('render '+name,()=>{
+          const tab=selected();
+          if(tab?.exited)throw new Error('CLI exited');
+          if(tab?.kind!==kind||tab.opening||current().running!==1)return false;
+          const buffer=tab.term.buffer.active;
+          for(let n=0;n<buffer.length;n++)if(buffer.getLine(n)?.translateToString(true).trim().length>=5)return true;
+          return false;
+        },10000);
+        await delay(900);
+        const tab=selected();
+        if(tab.exited||!$('#access').hidden||!$('#version').hidden||
+           $('#identity').textContent!==name||!$('#capacity').textContent.includes('/usage')||
+           tab.light||newKind()!==kind||!$('.tab.on').textContent.includes(name))throw new Error('agent tab');
+        await switchTo(other);
+        await switchTo('default');
+        if(selected()!==tab||tab.exited)throw new Error('agent tab lost');
+        await api.close(tab.id);
+        dispose(tab);
+        await until('stop '+name,()=>!current().running&&!selected());
+        report.agents.push(name);
+      }
+    }
     step='open shell';
     const start=performance.now();
     await openTab('shell');
@@ -144,6 +186,22 @@ window.runSmokeTest=async()=>{
       report.pass=true;
       return api.smokeResult(report);
     }
+    // Repeat the actual menu and submit sequence on an existing signed-out
+    // profile. Smoke mode starts the login flow without launching a browser.
+    step='re-login existing profile';
+    $('#accounts').children[1].querySelector('.ctrl').click();
+    await until('profile menu',()=>!pop.hidden);
+    [...pop.children].find(b=>b.textContent.trim()==='Login ulang').click();
+    await until('login dialog',()=>dialog.open && dialogKey==='login');
+    $('#buttons [type=submit]').click();
+    await until('existing profile login',()=>state.login?.id===other && dialogKey==='waiting');
+    if(state.login.draft || state.profiles.length!==2)throw new Error('duplicate profile');
+    await delay(800);
+    if(state.login?.id!==other)throw new Error('login ended early');
+    await api.cancel(other);
+    await until('cancel re-login',()=>!state.login && !dialog.open && !state.profiles[1].busy);
+    if(state.profiles[1].id!==other || state.active!=='default')throw new Error('profile changed');
+    report.relogin=true;
     await api.login({name:'Uji batal',privateWindow:false});
     await until('pending',()=>state.login?.draft&&dialog.open);
     const draft=state.profiles.find(p=>p.draft);

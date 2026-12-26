@@ -1,5 +1,10 @@
-use crate::{codex, core::Event, desktop::Sink};
-use anyhow::{Result, ensure};
+use crate::{
+    codex,
+    core::Event,
+    desktop::Sink,
+    launcher::{self, Kind},
+};
+use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::json;
 use std::{
@@ -53,9 +58,9 @@ fn job() -> Result<OwnedHandle> {
         Ok(job)
     }
 }
-fn env_block(bin: &Path, home: &Path) -> Vec<u16> {
+fn env_block(req: &Request<'_>) -> Vec<u16> {
     let mut block = Vec::new();
-    for (k, v) in codex::environment(bin, home) {
+    for (k, v) in launcher::environment(req.kind, req.bin, req.home) {
         block.extend(k.encode_wide());
         block.push(b'=' as u16);
         block.extend(v.encode_wide());
@@ -117,24 +122,37 @@ fn codex_args(kind: &str, skip: &[codex::LocalTool]) -> Result<String> {
     }
     Ok(args)
 }
+fn command(req: &Request<'_>) -> Result<(PathBuf, String)> {
+    match req.kind {
+        Kind::Shell => Ok((
+            PathBuf::from(env::var_os("SystemRoot").context("SystemRoot tidak tersedia.")?)
+                .join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
+            "-NoLogo -NoProfile".into(),
+        )),
+        Kind::Agent(agent, action) => Ok((agent.find()?, agent.args(action).into())),
+        Kind::Codex | Kind::Resume => Ok((
+            req.bin.context("Codex CLI tidak ditemukan.")?.to_path_buf(),
+            codex_args(
+                if req.kind == Kind::Resume {
+                    "resume"
+                } else {
+                    "codex"
+                },
+                req.skip,
+            )?,
+        )),
+    }
+}
 fn spawn(
     console: &Console,
     job: &OwnedHandle,
-    bin: &Path,
-    home: &Path,
-    dir: &Path,
-    kind: &str,
-    skip: &[codex::LocalTool],
+    req: &Request<'_>,
+    exe: &Path,
+    args: &str,
 ) -> Result<OwnedHandle> {
-    let shell = PathBuf::from(env::var_os("SystemRoot").unwrap_or_default())
-        .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
-    let (exe, args) = match kind {
-        "shell" => (shell.as_path(), "-NoLogo -NoProfile".to_owned()),
-        _ => (bin, codex_args(kind, skip)?),
-    };
     let cmd = format!(r#""{}" {}"#, exe.display(), args);
     let mut line: Vec<u16> = OsStr::new(&cmd).encode_wide().chain([0]).collect();
-    let block = env_block(bin, home);
+    let block = env_block(req);
     unsafe {
         let mut bytes = 0;
         let _ = InitializeProcThreadAttributeList(None, 1, None, &mut bytes);
@@ -163,7 +181,7 @@ fn spawn(
             false,
             EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
             Some(block.as_ptr().cast()),
-            &HSTRING::from(dir),
+            &HSTRING::from(req.dir),
             &start.StartupInfo,
             &mut info,
         )?;
@@ -187,6 +205,7 @@ enum Action {
 }
 pub struct Tab {
     pub profile: String,
+    pub kind: Kind,
     _job: OwnedHandle,
     actions: Sender<Action>,
     pub ack: SyncSender<()>,
@@ -203,14 +222,15 @@ pub struct Request<'a> {
     pub profile: String,
     pub id: String,
     pub dir: &'a Path,
-    pub bin: &'a Path,
+    pub bin: Option<&'a Path>,
     pub home: &'a Path,
-    pub kind: &'a str,
+    pub kind: Kind,
     pub skip: &'a [codex::LocalTool],
     pub cols: u64,
     pub rows: u64,
 }
 pub fn open(req: Request, events: Sender<Event>, sink: Sink) -> Result<Tab> {
+    let (exe, args) = command(&req)?;
     let (read_in, mut write_in) = pipe()?;
     let (mut read_out, write_out) = pipe()?;
     let console = Console(unsafe {
@@ -218,9 +238,8 @@ pub fn open(req: Request, events: Sender<Event>, sink: Sink) -> Result<Tab> {
     });
     drop((read_in, write_out));
     let job = job()?;
-    let process = spawn(
-        &console, &job, req.bin, req.home, req.dir, req.kind, req.skip,
-    )?;
+    let process = spawn(&console, &job, &req, &exe, &args)
+        .context("Terminal tidak bisa dibuka. Periksa izin folder dan instalasi CLI.")?;
     let (actions, rx) = mpsc::channel();
     let (ack, credits) = mpsc::sync_channel(8);
     for _ in 0..8 {
@@ -273,6 +292,7 @@ pub fn open(req: Request, events: Sender<Event>, sink: Sink) -> Result<Tab> {
     });
     Ok(Tab {
         profile: req.profile,
+        kind: req.kind,
         _job: job,
         actions,
         ack,
@@ -304,9 +324,9 @@ mod tests {
                 profile: "test".into(),
                 id: "test-tab".into(),
                 dir: &dir,
-                bin: &bin,
+                bin: Some(&bin),
                 home: &home,
-                kind: "codex",
+                kind: Kind::Codex,
                 skip: &skip,
                 cols: 110,
                 rows: 32,

@@ -183,10 +183,11 @@ function help() {
   paragraph(body,'Pilih akun untuk melihat kuota. Tab yang sudah dibuka tetap berjalan saat Anda berpindah akun. Tutup tab untuk membebaskan RAM. Login dan riwayat tetap tersimpan.');
   paragraph(body,'Selesai berarti respons Codex sudah siap. Anda bisa mengirim pesan berikutnya di tab yang sama. Jika muncul Menunggu, buka tab untuk menjawab pertanyaan Codex.');
   paragraph(body,'Codex hemat melewati alat MCP lokal opsional. Pilih Codex lengkap di menu terminal untuk memuat semua alat.');
-  paragraph(body,'Tombol + membuka Codex hemat. Klik panah di samping + untuk memilih mode, melanjutkan riwayat, atau membuka PowerShell. Waktu reset kuota memakai WIB.');
+  paragraph(body,'Tombol + memulai sesi baru sesuai tab aktif. Klik panah di samping + untuk memilih terminal, masuk ke akun Google atau Claude, atau melanjutkan sesi terakhir.');
+  paragraph(body,'Panel kiri menampilkan kuota Codex dalam WIB. Antigravity dan Claude Code memakai login dan izin masing-masing. Ketik /usage di tabnya untuk melihat pemakaian.');
   paragraph(body,'Waktu di bawah setiap bilah menunjukkan reset otomatis. “Bisa reset” berarti akun diperkirakan sudah bisa memakai reset yang tersimpan. Ketik /usage di tab Codex akun itu untuk memeriksa dan mengonfirmasi reset manual.');
   const keys=[
-    ['Codex hemat','Ctrl + Shift + T'],
+    ['Terminal baru','Ctrl + Shift + T'],...agents.map(a=>['Buka '+a.name,shortcut(a)]),
     ['Buka PowerShell','Ctrl + Shift + P'],
     ['Tampilkan panel akun','Ctrl + Shift + B'],['Pilih akun','Alt + 1 … 9'],
     ['Bandingkan kuota','Ctrl + Shift + L'],['Tab berikutnya','Ctrl + Tab'],['Salin / tempel','Ctrl + Shift + C / V'],
@@ -427,16 +428,7 @@ function drawStatus() {
   $('#folder span').textContent=state.folder.split(/[\\/]/).filter(Boolean).pop()||state.folder;
   $('#folder').title='Folder terminal baru · '+state.folder;
   const cap=$('#capacity');
-  const locked=p.removing || state.login?.id===p.id;
-  $('#new').disabled=locked || p.status!=='ready';
-  for(const id of ['menu','folder','shell']) $('#'+id).disabled=locked;
-  const showCodex=tab ? isCodex(tab.kind) : p.status==='ready';
-  $('#access').hidden=!showCodex;
-  $('#version').hidden=!showCodex;
-  $('#version').textContent=state.version?'Codex '+state.version:'Codex';
-  cap.replaceChildren();
-  cap.title='';
-  if (showCodex && p.limits) {
+  if (updateLauncher(p,tab,state.version) && p.limits) {
     if(p.checked)cap.append(el('span','', 'Dicek '+clock(p.checked)+' WIB'));
     const end=p.manualDate?Date.parse(p.manualDate):p.period;
     if(end)cap.append(el('span','', 'Akhir periode '+date(end,true)));
