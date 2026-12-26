@@ -183,7 +183,7 @@ function spawn(id=state.last) {
   const p=usable().find(p=>p.id===id)||usable().find(p=>p.status==='ready')||usable()[0];
   if(!p)return login();
   choose(p.id);
-  return openTab({kind:'agent',account:p.id,model:modelOf(p.id)});
+  return openTab({kind:'agent',account:p.id,model:modelOf(p.id),...takeProof()});
 }
 function accountMenu(p,anchor) {
   popup(anchor,[

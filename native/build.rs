@@ -40,6 +40,7 @@ fn main() {
         "ui/accounts.js",
         "ui/work.js",
         "ui/terminal.js",
+        "ui/proof.js",
         "ui/smoke.js",
     ] {
         let script = read(path).replace("</script", "<\\/script");

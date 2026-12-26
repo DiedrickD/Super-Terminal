@@ -124,7 +124,7 @@ function drawBar() {
   const t=view==='terminal'&&selected(),bar=$('#term-bar');
   if(!t)return;
   const [kind,label]=tabStanding(t),r=rowOf(t.session),p=account(t.profile);
-  const sub=[label,r&&named(r),t.kind!=='shell'&&p&&accountName(p),t.model,shortPath(t.dir)].filter(Boolean).join(' · ');
+  const sub=[label,r&&named(r),t.kind!=='shell'&&p&&accountName(p),t.model,shortPath(t.dir),proofLabel(t)].filter(Boolean).join(' · ');
   const key=[t.id,tabTitle(t),kind,sub,!!r].join('|');
   if(bar.dataset.key===key)return;
   bar.dataset.key=key;
@@ -216,7 +216,7 @@ async function openTab(options) {
   finally {if(options.session)starting.delete(once);}
 }
 async function launch(options) {
-  const {kind,account:id,model='',session,folder,name,unblocked=false}=options;
+  const {kind,account:id,model='',session,folder,name,unblocked=false,proof=false,pdf=false}=options;
   const p=account(id);
   if(!p||p.removing||state.login?.id===p.id)throw new Error('Akun ini sedang masuk atau keluar. Tunggu sebentar, lalu coba lagi.');
   await ensureRuntime();
@@ -265,7 +265,7 @@ async function launch(options) {
       if (term.hasSelection()) copySelected();
       else pasteSelected();
     });
-    const opened=await api.open({id:t.id,account:p.id,kind,model,session,folder,unblocked,cols:term.cols,rows:term.rows});
+    const opened=await api.open({id:t.id,account:p.id,kind,model,session,folder,unblocked,proof,pdf,cols:term.cols,rows:term.rows});
     if(!panes.has(t.id))return;
     t.dir=opened.dir;
     t.opening=false;
@@ -448,6 +448,7 @@ document.addEventListener('keydown',e=>{
   edge=init.edge;
   apiReady=true;
   work=init.work;
+  proofs=init.proof||{};
   loaded=work.rows.length>0;
   onState(state||init.state);
   showHome();

@@ -310,6 +310,8 @@ pub struct Request<'a> {
     pub fresh: bool,
     pub prompt: Option<&'a str>,
     pub packets: Option<&'a Path>,
+    /// Quoted options of the evidence mode, or empty.
+    pub extra: &'a str,
     pub own_login: bool,
     pub api: bool,
     pub skip: &'a [codex::LocalTool],
@@ -323,6 +325,9 @@ pub fn open(req: Request, events: Sender<Event>, sink: Sink) -> Result<Tab> {
         // Codex flags belong before the optional resume subcommand.
         let extra = crate::signals::args(token)?;
         args = format!("{extra} {args}");
+    }
+    if !req.extra.is_empty() {
+        args = format!("{} {args}", req.extra);
     }
     let rest = target(&req);
     args = if matches!(req.kind, Kind::Agent(launcher::Agent::Claude, _)) {
@@ -441,6 +446,7 @@ mod tests {
                 fresh: false,
                 prompt: None,
                 packets: None,
+                extra: "",
                 own_login: false,
                 api: false,
                 skip: &skip,
@@ -495,6 +501,7 @@ mod tests {
                 fresh,
                 prompt,
                 packets: Some(path),
+                extra: "",
                 own_login: false,
                 api: false,
                 skip: &[],

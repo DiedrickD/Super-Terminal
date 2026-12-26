@@ -170,7 +170,7 @@ function drawDetail() {
   const age=pane.querySelector('.standing');
   if(age&&pane.dataset.row===r.key)age.lastChild.textContent=age.dataset.short+[named(r),ago(r.at)].filter(Boolean).map(x=>' · '+x).join('');
   // Keep the account and model being chosen while other work changes.
-  const key=JSON.stringify([r,kind,label,!!live,state.accounts.map(p=>[p.id,p.name,p.email,p.status])]);
+  const key=JSON.stringify([r,kind,label,!!live,proofs[r.key],state.accounts.map(p=>[p.id,p.name,p.email,p.status])]);
   if(pane.dataset.key===key)return;
   pane.dataset.key=key;
   pane.dataset.row=r.key;
@@ -197,6 +197,8 @@ function drawDetail() {
   say('Terakhir kamu minta',r.prompt,'prompt');
   say('Posisi terakhir',r.now||(r.answered?'':'Agen belum menjawab.'));
   say('Berikutnya',r.next);
+  const evidence=proofBox(r);
+  if(evidence)nodes.push(evidence);
   const go=el('div','go');
   if(live&&kind==='block')go.append(button('Sudah beres, lanjutkan','',()=>unblock(live),'btn primary'),button('Buka terminal','square-terminal',()=>showTab(live),'btn'));
   else if(live)go.append(button('Buka terminal','square-terminal',()=>showTab(live),'btn primary'));
@@ -288,7 +290,8 @@ async function newTerminal(id) {
     dialog.close();
     if(signedOut(p))return login(p);
     // Errors after this point belong in a notice, because the dialog is gone.
-    fire(openTab)({kind:'agent',account:p.id,model:chooser.model(),folder:folder.select.value});
+    fire(openTab)({kind:'agent',account:p.id,model:chooser.model(),folder:folder.select.value,...(evidence.checked?{proof:true,pdf:paper.checked}:{})});
+    wantProof({on:false,pdf:false});
   }});
   const chooser=picker(body,{value:first});
   const paths=()=>[...new Set([state.folder,...work.folders])].map(p=>[p,shortPath(p)]);
@@ -306,6 +309,10 @@ async function newTerminal(id) {
     before=folder.select.title=folder.select.value;
   });
   body.append(folder.label);
+  const evidence=check(body,'Minta bukti','Hasil yang diharapkan, screenshot, dan benchmark. Hanya untuk chat ini.',wanted.on);
+  const paper=check(body,'Buat PDF','Dibuat otomatis dari bukti itu.',wanted.pdf);
+  evidence.onchange=()=>{if(!evidence.checked)paper.checked=false;};
+  paper.onchange=()=>{if(paper.checked)evidence.checked=true;};
   $('#buttons').prepend(button('PowerShell saja','',()=>{dialog.close();return openShell(folder.select.value);},'btn left'));
 }
 const openShell=folder=>openTab({kind:'shell',account:account(state.last)?.provider==='codex'?state.last:'default',folder});

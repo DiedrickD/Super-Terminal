@@ -6,6 +6,7 @@ use crate::{
     journal,
     launcher::{Action, Agent, Kind, Provider},
     projects::{self, Work},
+    proof::{self, Proof},
     pty,
     sessions::{self, Session},
     signals::Signals,
@@ -51,6 +52,8 @@ pub enum Event {
     Answer(u64, Result<Value>),
     KeyLogin(String, Result<()>),
     Digested(Result<String>),
+    /// A report was checked. The number answers a request from the interface.
+    Proved(Box<proof::Done>, Option<u64>),
     /// Codex tools read ahead of time, so the next terminal opens at once.
     Warmed((String, PathBuf), u64, Result<Vec<codex::LocalTool>>),
     /// The Windows notification was clicked.
@@ -82,6 +85,7 @@ struct Opening {
 pub struct Engine {
     signals: Signals,
     journal: Arc<Mutex<journal::Cache>>,
+    proof: Proof,
     /// Folders opened since the start, so their terminals can be reopened.
     used: HashSet<PathBuf>,
     /// Scan again right after the current scan.
@@ -127,6 +131,8 @@ pub struct Engine {
     visible: String,
     /// Tab to open when the last Windows notification is clicked.
     target: Option<String>,
+    /// Conversation whose evidence the last notification was about.
+    found: Option<String>,
     /// Accounts to select once their first sign-in succeeds.
     fresh: HashSet<String>,
 }
@@ -206,6 +212,7 @@ impl Engine {
         }
         let mut app = Self {
             signals: Signals::load(&store.base),
+            proof: Proof::load(&store.base),
             journal: Arc::default(),
             used: HashSet::new(),
             again: false,
@@ -225,6 +232,7 @@ impl Engine {
             alerts: vec![],
             visible: String::new(),
             target: None,
+            found: None,
             fresh: HashSet::new(),
             store,
             bin,
@@ -250,6 +258,7 @@ impl Engine {
             let deadline = app.dirty.unwrap_or(app.auto_check).min(app.auto_check);
             let deadline = app.signals.deadline(deadline);
             let deadline = app.digest.deadline(deadline);
+            let deadline = app.proof.deadline(deadline);
             let deadline = if app.scanning {
                 deadline
             } else {
@@ -265,6 +274,7 @@ impl Engine {
                 app.activity(&id, &signal.state, &signal.why, true);
             }
             app.write_recaps();
+            app.prove();
             if !app.scanning && Instant::now() >= app.next_scan {
                 app.scan();
             }
@@ -689,6 +699,7 @@ impl Engine {
             .collect();
         self.work.update(list);
         self.match_tabs();
+        self.link_proof();
         self.digest.wake();
         self.publish();
         self.publish_work();
@@ -716,6 +727,7 @@ impl Engine {
             }
             if let Some(blocker) = crate::recap::blocker(&s) {
                 self.target = tab;
+                self.found = None;
                 self.announce_blocker(&s, &blocker, "", "");
                 continue;
             }
@@ -724,6 +736,7 @@ impl Engine {
                 None => "Selesai di jendela lain",
             };
             self.target = tab;
+            self.found = None;
             self.announce(title, s.provider, Some(&s), "");
         }
     }
@@ -776,6 +789,67 @@ impl Engine {
         }
         for (key, project) in linked {
             self.work.inherit(&key, &project);
+        }
+    }
+    /// Check reports that agents wrote for chats with evidence.
+    fn prove(&mut self) {
+        let Some(job) = self.proof.job() else {
+            return;
+        };
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let _ = tx.send(Event::Proved(Box::new(proof::run(job)), None));
+        });
+    }
+    fn link_proof(&mut self) {
+        for (id, tab) in &self.tabs {
+            if let Some(key) = &tab.session {
+                self.proof.link(id, key);
+            }
+        }
+        self.proof.close(|id| self.tabs.contains_key(id));
+        self.publish_proof();
+    }
+    fn publish_proof(&self) {
+        if self.connected {
+            self.sink.event("proof", self.proof.state());
+        }
+    }
+    fn proved(&mut self, done: proof::Done, reply: Option<u64>) {
+        let (id, key) = (done.id.clone(), done.key.clone());
+        let result = self.proof.finish(done);
+        self.link_proof();
+        if let Some(reply) = reply {
+            let answer = match &result {
+                Some((_, problem)) if problem.is_empty() => self
+                    .proof
+                    .pdf(&key)
+                    .context("PDF belum tersedia.")
+                    .and_then(|p| crate::desktop::browse(&p.to_string_lossy()))
+                    .map(|()| Value::Null),
+                Some((_, problem)) => Err(anyhow::anyhow!("{problem}")),
+                None => Err(anyhow::anyhow!("Laporan bukti belum bisa dibaca.")),
+            };
+            return self.reply(reply, answer);
+        }
+        let Some((title, problem)) = result else {
+            return;
+        };
+        let text = match problem.as_str() {
+            "" => "Klik untuk memeriksa hasilnya.",
+            text => text,
+        };
+        let key = match key.as_str() {
+            "" => self.tabs.get(&id).and_then(|t| t.session.clone()),
+            _ => Some(key),
+        };
+        if self.sink.focused() {
+            let value = json!({"key":key,"title":title,"problem":problem});
+            self.sink.event("proofReady", value);
+        } else if self.store.config.alerts && !self.smoke {
+            self.target = None;
+            self.found = key;
+            self.sink.notify("Bukti siap", &title, text, false);
         }
     }
     fn publish_work(&mut self) {
@@ -898,6 +972,7 @@ impl Engine {
             }
             let entry = self.digest.get(&key).cloned().unwrap_or_default();
             self.target = tab;
+            self.found = None;
             if !entry.blocker.is_empty() {
                 self.announce_blocker(&s, &entry.blocker, &entry.ask, &entry.level);
                 continue;
@@ -1493,6 +1568,18 @@ impl Engine {
             text.push_str(if text.is_empty() { "" } else { " " });
             text.push_str(UNBLOCKED);
         }
+        let want = (agent && source.is_none() && d["proof"] == true).then(|| d["pdf"] == true);
+        let known = session.as_ref();
+        let known = known.map(|s| format!("{}:{s}", kind.provider().name()));
+        let (extra, ask) = if agent {
+            let key = known.unwrap_or_default();
+            self.proof.start(&id, &key, want, kind, &home, &dir)?
+        } else {
+            Default::default()
+        };
+        if !ask.is_empty() && prompt.is_none() {
+            prompt = Some(ask);
+        }
         let fresh = session.is_none() && kind == Kind::Agent(Agent::Claude, Action::Start);
         if fresh {
             session = Some(Uuid::new_v4().to_string());
@@ -1515,6 +1602,7 @@ impl Engine {
                 fresh,
                 prompt: prompt.as_deref(),
                 packets: packet.as_deref().and_then(Path::parent),
+                extra: &extra,
                 skip: &ready.skip,
                 cols: count(d, "cols", 80),
                 rows: count(d, "rows", 24),
@@ -1553,6 +1641,7 @@ impl Engine {
                 return Ok(Some(json!({
                     "state":self.snapshot(), "edge":codex::edge().is_some(), "version":self.version,
                     "smoke":self.smoke, "app":env!("CARGO_PKG_VERSION"), "work":self.work.state(&self.digest),
+                    "proof":self.proof.state(),
                     "smokeAgents":self.smoke && std::env::var_os("ST_TEST_AGENTS").is_some()
                 })));
             }
@@ -1563,6 +1652,36 @@ impl Engine {
             "history" => {
                 self.history(d, c.id)?;
                 return Ok(None);
+            }
+            "proof" => {
+                let key = id_of(d)?;
+                if let Some(name) = d["image"].as_str() {
+                    let (dir, name) = (self.proof.folder(&key)?, name.to_owned());
+                    let (tx, reply) = (self.tx.clone(), c.id);
+                    thread::spawn(move || {
+                        let result = proof::data_url(&dir, &name).map(Value::from);
+                        let _ = tx.send(Event::Answer(reply, result));
+                    });
+                    return Ok(None);
+                }
+                return Ok(Some(json!(self.proof.report(&key)?)));
+            }
+            "proofFolder" => {
+                let dir = self.proof.folder(&id_of(d)?)?;
+                crate::desktop::browse(&dir.to_string_lossy())?;
+            }
+            "proofPdf" => {
+                let key = id_of(d)?;
+                if let Some(file) = self.proof.pdf(&key) {
+                    crate::desktop::browse(&file.to_string_lossy())?;
+                } else {
+                    let (job, tx, reply) = (self.proof.print(&key)?, self.tx.clone(), c.id);
+                    thread::spawn(move || {
+                        let done = Box::new(proof::run(job));
+                        let _ = tx.send(Event::Proved(done, Some(reply)));
+                    });
+                    return Ok(None);
+                }
             }
             "choose" => {
                 let id = id_of(d)?;
@@ -1800,6 +1919,7 @@ impl Engine {
                 }
                 self.publish_work();
             }
+            Event::Proved(done, reply) => self.proved(*done, reply),
             Event::Scanned(list) => self.scanned(list),
             Event::Answer(id, result) => self.reply(id, result),
             Event::KeyLogin(id, result) => {
@@ -1819,7 +1939,12 @@ impl Engine {
             }
             Event::Clicked => {
                 let tab = self.target.take().filter(|id| self.tabs.contains_key(id));
-                self.sink.event("reveal", json!(tab));
+                match self.found.take().filter(|_| tab.is_none()) {
+                    Some(key) => self
+                        .sink
+                        .event("proofReady", json!({"key":key,"show":true})),
+                    None => self.sink.event("reveal", json!(tab)),
+                };
             }
             Event::Refresh => {
                 self.refresh_all();

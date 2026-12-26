@@ -7,6 +7,7 @@ fn fixture() -> (Scratch, Engine) {
     let engine = Engine {
         signals: Signals::load(&store.base),
         journal: Arc::default(),
+        proof: Proof::load(&store.base),
         used: HashSet::new(),
         again: false,
         recheck: HashSet::new(),
@@ -25,6 +26,7 @@ fn fixture() -> (Scratch, Engine) {
         alerts: vec![],
         visible: String::new(),
         target: None,
+        found: None,
         fresh: HashSet::new(),
         store,
         bin: Some(tmp.0.join("absent.exe")),
