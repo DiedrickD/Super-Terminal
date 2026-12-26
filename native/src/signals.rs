@@ -44,6 +44,9 @@ pub struct Signal {
     pub state: String,
     pub why: String,
     pub session: String,
+    /// Remaining plan allowance, when this report carries it.
+    #[serde(default)]
+    pub limits: Value,
 }
 pub struct Signals {
     root: PathBuf,
@@ -119,7 +122,30 @@ impl Signals {
     }
 }
 
-pub fn args(token: &str) -> Result<String> {
+/// The user's own status line wins, because only one can run.
+fn has_status_line(home: &Path, dir: &Path) -> bool {
+    let project = dir.join(".claude");
+    [home, &project].into_iter().any(|d| {
+        ["settings.json", "settings.local.json"].iter().any(|f| {
+            fs::read(d.join(f))
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                .is_some_and(|v| !v["statusLine"].is_null())
+        })
+    })
+}
+/// Claude reports its allowance to the status line only. Nothing is printed there.
+fn limits(v: &Value) -> Option<Value> {
+    let window = |name: &str| {
+        let w = &v["rate_limits"][name];
+        let used = w["used_percentage"].as_f64().filter(|n| *n >= 0.0)?;
+        let reset = w["resets_at"].as_u64().map(|s| s * 1000);
+        Some(json!({"remaining":(100.0 - used).max(0.0),"reset":reset}))
+    };
+    let (five, week) = (window("five_hour"), window("seven_day"));
+    (five.is_some() || week.is_some()).then(|| json!({"five":five,"week":week}))
+}
+pub fn args(token: &str, home: &Path, dir: &Path) -> Result<String> {
     ensure!(store::valid_id(token), "ID sinyal tidak valid.");
     let path = env::current_exe()?
         .to_str()
@@ -134,8 +160,11 @@ pub fn args(token: &str) -> Result<String> {
     // These tools stop and wait for the user even with full access.
     let mut asks = hooks.clone();
     asks[0]["matcher"] = json!("AskUserQuestion|ExitPlanMode");
-    let settings = json!({"hooks":{"UserPromptSubmit":hooks,"Stop":hooks,"StopFailure":hooks,"Notification":hooks,
+    let mut settings = json!({"hooks":{"UserPromptSubmit":hooks,"Stop":hooks,"StopFailure":hooks,"Notification":hooks,
         "PreToolUse":asks,"PostToolUse":asks}});
+    if !has_status_line(home, dir) {
+        settings["statusLine"] = json!({"type":"command","command":command});
+    }
     Ok(format!("--settings {}", quote(&settings.to_string())))
 }
 /// What the user has to do, in their language.
@@ -176,6 +205,19 @@ fn status(v: &Value) -> Option<&'static str> {
     }
     match v["hook_event_name"].as_str()? {
         "UserPromptSubmit" => Some("running"),
+        // Subagents and workflows wake the agent again. A dev server does not count.
+        "Stop"
+            if v["background_tasks"].as_array().is_some_and(|l| {
+                l.iter().any(|t| {
+                    matches!(
+                        t["type"].as_str(),
+                        Some("subagent" | "workflow" | "teammate")
+                    )
+                })
+            }) =>
+        {
+            Some("running")
+        }
         "Stop" => Some("done"),
         // The turn ended on an API or quota error.
         "StopFailure" => Some("error"),
@@ -200,10 +242,13 @@ pub fn receive() -> Result<()> {
         .join(token);
     ensure!(fs::symlink_metadata(&dir)?.is_dir(), "Unknown tab");
     let data = serde_json::from_reader(std::io::stdin().take(4 << 20))?;
-    if let Some(state) = status(&data) {
+    let state = status(&data);
+    let limits = limits(&data).filter(|_| state.is_none());
+    if state.is_some() || limits.is_some() {
         let session = data["session_id"].as_str().unwrap_or_default();
         let signal = Signal {
-            state: state.into(),
+            state: state.unwrap_or_default().into(),
+            limits: limits.unwrap_or_default(),
             why: reason(&data),
             session: Some(session)
                 .filter(|s| store::valid_id(s))
@@ -253,7 +298,24 @@ mod tests {
             status(&json!({"hook_event_name":"Stop","agent_id":"x"})),
             None
         );
+        let tasks = |kind: &str| {
+            status(&json!({"hook_event_name":"Stop","background_tasks":[{"type":kind}]}))
+        };
+        assert_eq!(tasks("subagent"), Some("running"));
+        assert_eq!(tasks("shell"), Some("done"));
+        let quota =
+            json!({"rate_limits":{"five_hour":{"used_percentage":23.5,"resets_at":1738425600}}});
+        let read = limits(&quota).unwrap();
+        assert_eq!(
+            read["five"],
+            json!({"remaining":76.5,"reset":1738425600000_u64})
+        );
+        assert!(read["week"].is_null() && limits(&json!({"cost":{}})).is_none());
         let d = Scratch::new();
+        let token = Uuid::new_v4().to_string();
+        assert!(args(&token, &d.0, &d.0).unwrap().contains("statusLine"));
+        store::write_file(&d.0.join("settings.json"), &json!({"statusLine":{}})).unwrap();
+        assert!(!args(&token, &d.0, &d.0).unwrap().contains("statusLine"));
         let mut s = Signals::load(&d.0);
         assert!(s.register(Kind::Codex, "a").unwrap().is_none());
         let kind = Kind::Agent(Agent::Claude, Action::Start);

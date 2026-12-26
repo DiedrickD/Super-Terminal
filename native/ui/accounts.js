@@ -206,7 +206,7 @@ function accountRow(p,n,now) {
   who.append(el('span','',name));
   const blocked=p.limits?.blocked,pending=state.login?.id===p.id;
   const note=p.removing?'sedang keluar…':pending?'menunggu login':p.status==='signedOut'?(p.busy?'memeriksa…':'belum masuk'):p.status==='missing'?'CLI belum terpasang':
-    p.status==='checking'?'memeriksa…':p.status==='offline'?'tidak terhubung':p.status==='other'?'belum didukung':blocked?'dibatasi OpenAI':planName(p);
+    p.status==='checking'?'memeriksa…':p.status==='offline'?'tidak terhubung':p.status==='other'?'belum didukung':blocked?(p.provider==='codex'?'dibatasi OpenAI':'kuota habis'):planName(p);
   if(name!==providers[p.provider].name&&p.provider!=='codex')who.append(el('small','',providers[p.provider].name));
   if(note)who.append(el('small',blocked?'bad':'',note));
   b.append(who);
@@ -219,7 +219,7 @@ function accountRow(p,n,now) {
   }
   b.setAttribute('aria-pressed',String(state.last===p.id));
   const resets=[['5 jam',p.limits?.five],['Mingguan',p.limits?.week]].filter(([,w])=>w?.reset).map(([k,w])=>k+' reset '+date(w.reset)+' '+clock(w.reset));
-  b.title=[name+(n<9?' (Alt+'+(n+1)+')':''),p.email,...resets,...lines,p.checked&&'Dicek '+clock(p.checked),p.error,
+  b.title=[name+(n<9?' (Alt+'+(n+1)+')':''),p.email,...resets,...lines,p.checked&&'Dicek '+clock(p.checked),p.provider==='claude'&&p.limits&&'Kuota dibaca saat Claude terakhir menjawab di aplikasi ini',p.error,
     signedOut(p)?'Klik untuk masuk':tabs.length?'Klik: buka terminal terakhirnya':'Klik: buka terminal baru'].filter(Boolean).join('\n');
   row.oncontextmenu=e=>{e.preventDefault();accountMenu(p,row);};
   row.append(b);

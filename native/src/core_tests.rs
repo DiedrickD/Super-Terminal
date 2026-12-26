@@ -33,6 +33,7 @@ fn fixture() -> (Scratch, Engine) {
         smoke: true,
         version: String::new(),
         news: HashMap::new(),
+        quota: HashMap::new(),
         attempts: HashMap::new(),
         tabs: HashMap::new(),
         opening: HashMap::new(),

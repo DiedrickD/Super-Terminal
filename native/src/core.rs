@@ -105,6 +105,8 @@ pub struct Engine {
     smoke: bool,
     version: String,
     news: HashMap<String, Value>,
+    /// Claude's allowance per account, as last reported by its own terminals.
+    quota: HashMap<String, Value>,
     attempts: HashMap<String, Instant>,
     tabs: HashMap<String, pty::Tab>,
     opening: HashMap<String, Opening>,
@@ -204,6 +206,10 @@ impl Engine {
                 }
             });
         }
+        let quota = fs::read(store.base.join("claude-quota.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         let mut app = Self {
             signals: Signals::load(&store.base),
             journal: Arc::default(),
@@ -233,6 +239,7 @@ impl Engine {
             smoke,
             version: String::new(),
             news: HashMap::new(),
+            quota,
             attempts: HashMap::new(),
             tabs: HashMap::new(),
             opening: HashMap::new(),
@@ -261,6 +268,10 @@ impl Engine {
                 Err(mpsc::RecvTimeoutError::Timeout) => (),
             }
             for (id, signal) in app.signals.poll(&app.tabs) {
+                if signal.limits.is_object() {
+                    app.claude_quota(&id, signal.limits);
+                    continue;
+                }
                 app.follow(&id, &signal.session);
                 app.activity(&id, &signal.state, &signal.why, true);
             }
@@ -326,6 +337,9 @@ impl Engine {
                 info["provider"] = json!(p.provider().name());
                 info["api"] = json!(p.api);
                 info["manualDate"] = json!(p.manual_date);
+                if p.provider() == Provider::Claude {
+                    info["limits"] = self.known_quota(id, &info);
+                }
                 info["draft"] = json!(draft.is_some_and(|d| d.id == *id));
                 info["running"] = json!(self.running(id));
                 info["removing"] = json!(self.removing.contains_key(id));
@@ -346,6 +360,9 @@ impl Engine {
                 .unwrap_or_else(|| json!({"status":"checking"}));
             info["id"] = json!(id);
             info["name"] = json!("Utama");
+            if p == Provider::Claude {
+                info["limits"] = self.known_quota(id, &info);
+            }
             info["provider"] = json!(p.name());
             info["running"] = json!(self.running(id));
             info["removing"] = json!(self.removing.contains_key(id));
@@ -788,6 +805,36 @@ impl Engine {
         }
     }
     /// `/clear` in Claude starts a new conversation in the same terminal.
+    fn claude_quota(&mut self, id: &str, limits: Value) {
+        let Some(id) = self.tabs.get(id).map(|t| t.profile.clone()) else {
+            return;
+        };
+        let entry = json!({"email":self.news.get(&id).map(|v| v["email"].clone()),"limits":limits});
+        if entry["email"].as_str().is_none_or(str::is_empty) || self.quota.get(&id) == Some(&entry)
+        {
+            return;
+        }
+        self.quota.insert(id, entry);
+        let _ = store::write_file(&self.store.base.join("claude-quota.json"), &self.quota);
+        self.publish();
+    }
+    /// A window that has passed its reset is full again.
+    fn known_quota(&self, id: &str, info: &Value) -> Value {
+        let Some(q) = self.quota.get(id).filter(|q| q["email"] == info["email"]) else {
+            return Value::Null;
+        };
+        let mut limits = q["limits"].clone();
+        let mut blocked = false;
+        for name in ["five", "week"] {
+            let w = &mut limits[name];
+            if w["reset"].as_u64().is_some_and(|t| t <= codex::now()) {
+                *w = json!({"remaining":100.0,"reset":null});
+            }
+            blocked |= w["remaining"].as_f64() == Some(0.0);
+        }
+        limits["blocked"] = json!(blocked);
+        limits
+    }
     fn follow(&mut self, id: &str, session: &str) {
         let key = format!("claude:{session}");
         let used = self.tabs.values().any(|t| t.session.as_ref() == Some(&key));

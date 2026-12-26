@@ -321,7 +321,7 @@ pub fn open(req: Request, events: Sender<Event>, sink: Sink) -> Result<Tab> {
     let (exe, mut args) = command(&req)?;
     if let Some(token) = req.token {
         // Codex flags belong before the optional resume subcommand.
-        let extra = crate::signals::args(token)?;
+        let extra = crate::signals::args(token, req.home, req.dir)?;
         args = format!("{extra} {args}");
     }
     let rest = target(&req);
