@@ -214,3 +214,18 @@ test('aborting browser login keeps the other account and does not change its cre
   assert(!calls.some(c=>c.method==='account/logout'));
   assert(!calls.some(c=>c.dir===home && c.method.startsWith('account/login')));
 });
+
+test('work search is exact first and forgives typos only when nothing matches',()=>{
+  const code=require('node:fs').readFileSync(require('node:path').join(__dirname,'../native/ui/work.js'),'utf8').replace(/\r/g,'');
+  const part=code.slice(code.indexOf('/** Whether `word`'),code.indexOf('const rowText'));
+  const search=new Function(part+'return search;')();
+  const rows=['Tarik data stok gudang','Perbaikan impor stok','Cek Teleport','Laporan Homeowner'];
+  const find=q=>search(rows,q,r=>r);
+  assert.deepEqual(find('STOK'),rows.slice(0,2));
+  assert.deepEqual(find('gudnag tarik'),[rows[0]]);
+  assert.deepEqual(find('telepot'),[rows[2]]);
+  assert.deepEqual(find('homeonwer'),[rows[3]]);
+  assert.deepEqual(find('xyzz'),[]);
+  assert.deepEqual(find('stk'),[]);
+  assert.deepEqual(find(''),rows);
+});
