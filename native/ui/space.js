@@ -287,7 +287,8 @@ void main() {
         size={...d.size,done:same&&size.done};
       }
       if(d.stars)stars=d.stars;
-      if(d.nova)born=now;
+      // A supernova always plays to its end, however often the user clicks.
+      if(d.nova&&(now-born>=4600||!size?.done))born=now;
       if(d.touch)touched=now;
       clearTimeout(timer);
       cancelAnimationFrame(next);

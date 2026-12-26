@@ -2,9 +2,9 @@
 
 Satu jendela untuk semua pekerjaan Codex, Claude Code dan Antigravity CLI di Windows x64: apa yang sedang berjalan, apa yang menunggu kamu, dan apa yang sudah selesai.
 
-## Super Terminal Rust 3.3.0
+## Super Terminal Rust 3.4.1
 
-Panduan bergambar: [docs/Panduan-Super-Terminal.pdf](docs/Panduan-Super-Terminal.pdf)
+Panduan bergambar: [docs/Panduan-Super-Terminal.pdf](docs/Panduan-Super-Terminal.pdf). Teknologi dan hasil ukurnya: [docs/Teknologi-Super-Terminal.pdf](docs/Teknologi-Super-Terminal.pdf)
 
 ### Pekerjaan
 
@@ -21,11 +21,13 @@ Layar awal menampilkan semua percakapan 45 hari terakhir (maksimal 100 per akun)
 
 Sapaan dan pertanyaan lepas disembunyikan di **Lainnya → Obrolan**. Klik satu baris untuk melihat prompt terakhir, posisi, dan langkah berikutnya. Kalau statusnya keliru, pilih **Tandai selesai** atau **Buka lagi**. Pilihanmu berlaku sampai percakapan itu berubah.
 
+**Terblokir** dan **Butuh kamu** juga menjadi saringan di atas daftar, dan bisa digabung dengan satu proyek.
+
 ### Blocker
 
 Agen kadang menutup jawabannya dengan rapi padahal sebagian pekerjaan tertahan, misalnya karena sesi Teleport habis atau folder Google Drive belum dibagikan. Pekerjaan seperti itu masuk ke **Terblokir**, bukan **Selesai**, lengkap dengan penghalangnya, tindakan yang kamu perlukan, yang tertunda, dan tingkat kepentingannya.
 
-Setelah beres, klik **Sudah beres, lanjutkan**. Agen diminta mengecek ulang lalu meneruskan pekerjaannya. Statusnya ditentukan oleh penulis rekap. Tanpa penulis rekap, aplikasi hanya mengenali kalimat umum seperti "belum punya akses".
+Setelah beres, klik **Sudah beres, lanjutkan**. Agen diminta mengecek ulang lalu meneruskan pekerjaannya. Statusnya ditentukan oleh penulis rekap. Tanpa penulis rekap, aplikasi hanya mengenali kalimat umum seperti "belum punya akses". Pekerjaan yang terakhir aktif sebelum 20 Desember 2026 tidak dihitung terblokir. Tanggalnya bisa diubah di **Pengaturan**.
 
 ### Bukti
 
@@ -50,7 +52,7 @@ Satu akun Claude Code atau Codex menulis judul, proyek, status dan posisi setiap
 
 ### Akun
 
-Akun yang sudah masuk terlihat di panel kiri. Akun Codex juga menampilkan sisa kuota 5 jam dan mingguan, waktu reset, akhir periode, dan jumlah reset tersimpan (↻).
+Akun yang sudah masuk terlihat di panel kiri. Akun Codex dan Claude juga menampilkan sisa kuota 5 jam dan mingguan serta waktu reset. Akun Codex menambahkan akhir periode dan jumlah reset tersimpan (↻). Kuota Claude dibaca dari status line Claude Code, jadi baru diperbarui setelah Claude menjawab di aplikasi ini, dan tidak muncul kalau kamu memakai status line sendiri.
 
 - **Klik akun** menampilkan terminal terakhirnya, atau membuka yang baru kalau belum ada.
 - **Tombol +** di baris akun selalu membuka terminal baru.
