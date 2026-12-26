@@ -4,7 +4,7 @@ const dir=require('node:path').resolve(__dirname,'..','app');
 const names=['orbit','code-xml','arrow-up-right','calendar-days','check','chevron-down','circle-alert','circle-check','clock-3',
   'copy','ellipsis','external-link','folder','folder-open','history','keyboard','log-in','log-out','panel-left',
   'plus','refresh-cw','shield-alert','square-terminal','terminal','user-round','x','zoom-in','minus','arrow-right',
-  'chevron-right','monitor','settings-2','rotate-cw','triangle-alert','info','circle-help','list-restart','maximize','minimize'];
+  'chevron-right','monitor','settings-2','rotate-cw','triangle-alert','info','circle-help','list-restart','notebook-text','maximize','minimize'];
 const dict={};
 for(const name of names){
   const svg=fs.readFileSync(require.resolve('lucide-static/icons/'+name+'.svg'),'utf8');

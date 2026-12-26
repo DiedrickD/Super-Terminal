@@ -61,9 +61,10 @@ const activity=(()=>{
 if(typeof module!=='undefined')module.exports=activity;
 
 // Both renderers own the same tab map and keep hidden PTYs attached.
-function watchActivity(tab) {
+function watchActivity(tab,onChange) {
   activity.watch(tab,chunk=>api.input({id:tab.id,chunk}),()=>{
     if(!panes.has(tab.id))return;
+    if(onChange)return onChange(tab);
     if(tab.profile===state.active)drawTabs();
     drawAccounts();
   });

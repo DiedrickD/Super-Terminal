@@ -58,9 +58,23 @@ fn job() -> Result<OwnedHandle> {
         Ok(job)
     }
 }
+pub fn track_process(process: &impl AsRawHandle) -> Result<OwnedHandle> {
+    let handle = job()?;
+    unsafe {
+        AssignProcessToJobObject(raw(&handle), raw(process))?;
+    }
+    Ok(handle)
+}
 fn env_block(req: &Request<'_>) -> Vec<u16> {
     let mut block = Vec::new();
-    for (k, v) in launcher::environment(req.kind, req.bin, req.home) {
+    let mut pairs = launcher::environment(req.kind, req.bin, req.home);
+    if let Some(token) = req.token
+        && matches!(req.kind, Kind::Agent(launcher::Agent::Antigravity, _))
+    {
+        pairs.push(("ST_NOTULIS_TAB".into(), token.into()));
+        pairs.sort_by_cached_key(|(k, _)| k.to_ascii_uppercase());
+    }
+    for (k, v) in pairs {
         block.extend(k.encode_wide());
         block.push(b'=' as u16);
         block.extend(v.encode_wide());
@@ -225,12 +239,18 @@ pub struct Request<'a> {
     pub bin: Option<&'a Path>,
     pub home: &'a Path,
     pub kind: Kind,
+    pub token: Option<&'a str>,
     pub skip: &'a [codex::LocalTool],
     pub cols: u64,
     pub rows: u64,
 }
 pub fn open(req: Request, events: Sender<Event>, sink: Sink) -> Result<Tab> {
-    let (exe, args) = command(&req)?;
+    let (exe, mut args) = command(&req)?;
+    if let Some(token) = req.token {
+        // Codex flags belong before the optional resume subcommand.
+        let extra = crate::notulis::hooks::args(req.kind, token)?;
+        args = format!("{extra} {args}");
+    }
     let (read_in, mut write_in) = pipe()?;
     let (mut read_out, write_out) = pipe()?;
     let console = Console(unsafe {
@@ -327,6 +347,7 @@ mod tests {
                 bin: Some(&bin),
                 home: &home,
                 kind: Kind::Codex,
+                token: None,
                 skip: &skip,
                 cols: 110,
                 rows: 32,

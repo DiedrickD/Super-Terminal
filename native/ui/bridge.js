@@ -22,7 +22,7 @@
   });
   const desk={lightMode:true,listen:(name,fn)=>listeners.set(name,fn)};
   desk.loadTerminal=()=>call('loadTerminal');
-  for(const name of ['state','refresh','choose','edit','login','cancel','remove','folder','billing','usage','open','close']){
+  for(const name of ['state','notes','configureNotes','clearNotes','testNotes','refresh','choose','edit','login','cancel','remove','folder','billing','usage','open','close']){
     desk[name]=arg=>call(name,arg);
   }
   for(const name of ['input','ack','resize','ready','smokeResult'])desk[name]=arg=>post(name,arg);

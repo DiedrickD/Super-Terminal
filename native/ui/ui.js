@@ -187,6 +187,7 @@ function help() {
   paragraph(body,'Panel kiri menampilkan kuota Codex dalam WIB. Antigravity dan Claude Code memakai login dan izin masing-masing. Ketik /usage di tabnya untuk melihat pemakaian.');
   paragraph(body,'Waktu di bawah setiap bilah menunjukkan reset otomatis. “Bisa reset” berarti akun diperkirakan sudah bisa memakai reset yang tersimpan. Ketik /usage di tab Codex akun itu untuk memeriksa dan mengonfirmasi reset manual.');
   const keys=[
+    ['Notulis','Ctrl + Shift + N'],
     ['Terminal baru','Ctrl + Shift + T'],...agents.map(a=>['Buka '+a.name,shortcut(a)]),
     ['Buka PowerShell','Ctrl + Shift + P'],
     ['Tampilkan panel akun','Ctrl + Shift + B'],['Pilih akun','Alt + 1 … 9'],
@@ -300,7 +301,10 @@ function profileCard(p,index,now) {
     if (p.limits?.blocked) msg='Kuota reguler dibatasi OpenAI';
     else if (ms && ms < Date.now() && !manual) msg='Periksa tanggal tagihan';
   } else if (p.status==='signedOut') {
-    msg='Sesi belum aktif. Masuk lewat browser.';action='Login ChatGPT';fn=()=>login(p);
+    card.classList.add('signed-out');
+    email.textContent=p.busy?'Memeriksa akun…':'Belum masuk';
+    email.title=email.textContent;
+    action='Masuk';fn=()=>login(p);
   } else if (p.status==='other') {
     msg='Akun ini tidak terdeteksi sebagai ChatGPT Plus.';
     if (p.id!=='default') {action='Ganti login';fn=()=>login(p);}
@@ -331,6 +335,15 @@ function updateResets(since) {
   }
   drawAccounts(now);
 }
+function badgeKey(id) {
+  return forProfile(id).map(t=>t.activity||'open').join('/');
+}
+function refreshBadge(card,id) {
+  const key=badgeKey(id);
+  if(card.badgeKey===key)return;
+  card.badgeKey=key;
+  card.querySelector('.live').replaceWith(liveStatus({id}));
+}
 function drawAccounts(now=Date.now()) {
   let next=Infinity;
   const list=$('#accounts');
@@ -344,9 +357,10 @@ function drawAccounts(now=Date.now()) {
     if(resets)changes.push(resets.expiresAt-expiryGraceMs,p.checked+freshnessMs);
     const change=Math.min(...changes.filter(t=>t>now));
     next=Math.min(next,change);
-    const key=JSON.stringify([p,state.login?.id===p.id,index,change,activity.summary(forProfile(p.id))]);
+    const key=JSON.stringify([p,state.login?.id===p.id,index,change]);
     const old=list.children[index];
     if(old?.renderKey===key) {
+      refreshBadge(old,p.id);
       const active=p.id===state.active;
       if(old.classList.contains('selected')!==active) {
         old.classList.toggle('selected',active);
@@ -356,6 +370,7 @@ function drawAccounts(now=Date.now()) {
     }
     const card=profileCard(p,index,now);
     card.renderKey=key;
+    card.badgeKey=badgeKey(p.id);
     if(old)old.replaceWith(card);else list.append(card);
   });
   clearTimeout(resetTimer);

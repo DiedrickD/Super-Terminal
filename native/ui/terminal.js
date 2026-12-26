@@ -24,9 +24,14 @@ function ensureRuntime() {
   return runtime;
 }
 function fit(tab=selected()) {
-  if(!tab || !tab.ready || tab.node.hidden || !tab.node.clientWidth) return;
+  if(!tab?.ready || tab.node.hidden) return;
+  const width=tab.node.clientWidth,height=tab.node.clientHeight;
+  if(!width||!height)return;
+  const size=[width,height,fontSize,devicePixelRatio].join('/');
+  if(tab.fitted===size)return;
   if(tab.term.options.fontSize!==fontSize) tab.term.options.fontSize=fontSize;
   tab.fit.fit();
+  tab.fitted=size;
 }
 new ResizeObserver(()=>fit()).observe(stage);
 function zoom(n) {
@@ -36,26 +41,52 @@ function zoom(n) {
   $('#shrink').disabled=fontSize===10;
   fit();
 }
+// Keep each header alive across profile switches. Updating a status must
+// not re-fit the PTY, move keyboard focus, or scroll another tab into view.
+function caption(t,name=t.label) {
+  const key=[name,t.activity||'open',t.dir].join('\n');
+  if(t.captionKey===key)return;
+  t.captionKey=key;
+  t.label=name;
+  const b=t.header.firstElementChild;
+  while(b.childElementCount>1)b.lastElementChild.remove();
+  const title=tabCaption(b,t,name);
+  hint(t.header.lastElementChild,'Tutup '+title);
+}
+function activityChanged(t) {
+  caption(t);
+  const card=[...$('#accounts').children].find(node=>node.dataset.id===t.profile);
+  if(card)refreshBadge(card,t.profile);
+  if(dialog.open && dialogKey==='compare'){
+    const row=[...$('#body').querySelectorAll('[data-account]')].find(n=>n.dataset.account===t.profile);
+    row?.querySelector('.live')?.replaceWith(liveStatus({id:t.profile}));
+  }
+}
 function drawTabs() {
-  const tab=selected(),labelCounts={};
+  const tab=selected(),counts=new Map();
   const strip=$('#tabs');
-  strip.replaceChildren();
+  let index=0;
   for (const item of panes.values()) {
-    item.node.hidden=item!==tab;
+    if(item.node.hidden!==(item!==tab))item.node.hidden=item!==tab;
     if (item.profile!==state.active) continue;
     const label=[tabName(item.kind),modeName(item)].filter(Boolean).join(' ');
-    const count=labelCounts[label]=(labelCounts[label]||0)+1;
-    const name=label+(count>1?' '+count:'');
-    const wrap=el('div','tab'+(item===tab?' on':''));
-    const b=button('',tabIcon(item.kind),()=>selectTab(item),'tab-name');
-    b.setAttribute('aria-pressed',String(item===tab));
-    const title=tabCaption(b,item,name);
-    wrap.append(b,hint(button('','x',()=>closeTab(item),'icon'),'Tutup '+title));
-    strip.append(wrap);
+    const count=(counts.get(label)||0)+1;
+    counts.set(label,count);
+    if(!item.header) {
+      item.header=el('div','tab');
+      item.header.append(button('',tabIcon(item.kind),()=>selectTab(item),'tab-name'),
+        button('','x',()=>closeTab(item),'icon'));
+    }
+    item.header.classList.toggle('on',item===tab);
+    item.header.firstElementChild.setAttribute('aria-pressed',String(item===tab));
+    caption(item,label+(count>1?' '+count:''));
+    if(strip.children[index]!==item.header)strip.insertBefore(item.header,strip.children[index]||null);
+    index++;
   }
-  strip.querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  while(strip.childElementCount>index)strip.lastElementChild.remove();
   showEmpty();
   drawStatus();
+  if(index>1)tab?.header.scrollIntoView({block:'nearest',inline:'nearest'});
   fit(tab);
 }
 function selectTab(t) {
@@ -111,7 +142,7 @@ async function openTab(kind,light=isCodex(kind)) {
   selectTab(t);
   try {
     term.open(node);
-    watchActivity(t);
+    watchActivity(t,activityChanged);
     t.ready=true;
     fit(t);
     term.onData(chunk=>{ if(!t.exited && t===selected())api.input({id:t.id,chunk}); });
@@ -119,7 +150,7 @@ async function openTab(kind,light=isCodex(kind)) {
     term.attachCustomKeyEventHandler(e=>{
       if (e.altKey && !e.ctrlKey && /^[1-9]$/.test(e.key)) return false;
       if (e.ctrlKey && (['Tab','-','=','+','0'].includes(e.key) ||
-        (e.shiftKey && ['t','p','l','b','w','c','v',...agentKeys].includes(e.key.toLowerCase()))))return false;
+        (e.shiftKey && ['t','p','l','b','w','c','v','n',...agentKeys].includes(e.key.toLowerCase()))))return false;
       return e.key!=='F1';
     });
     node.addEventListener('contextmenu',e=>{
@@ -178,9 +209,13 @@ function onState(next) {
 api.listen('output',({id,bytes})=>{
   const t=panes.get(id);
   if(!t)return;
-  const binary=atob(bytes);
-  const buf=new Uint8Array(binary.length);
-  for(let i=0;i<buf.length;i++)buf[i]=binary.charCodeAt(i);
+  let buf;
+  if(Uint8Array.fromBase64)buf=Uint8Array.fromBase64(bytes);
+  else {
+    const binary=atob(bytes);
+    buf=new Uint8Array(binary.length);
+    for(let i=0;i<buf.length;i++)buf[i]=binary.charCodeAt(i);
+  }
   t.term.write(buf,()=>api.ack({id}));
 });
 api.listen('exit',({id,exitCode})=>{
@@ -220,7 +255,7 @@ document.addEventListener('keydown',e=>{
   if (!e.shiftKey)return;
   const agent=agents.find(a=>a.key===key);
   if(agent)return run(()=>openTab(agent.kind));
-  const handler={t:newTerminal,p:()=>openTab('shell'),b:toggleSide,l:compare,
+  const handler={t:newTerminal,n:()=>$('#notulis').click(),p:()=>openTab('shell'),b:toggleSide,l:compare,
     c:copySelected,v:pasteSelected,w:()=>closeTab(selected())}[key];
   if(handler)run(handler);
 },true);
@@ -232,7 +267,7 @@ document.addEventListener('keydown',e=>{
   state=null;
   onState(data);
   api.ready();
-  if(init.smoke)window.runSmokeTest(init.smokeAgents);
+  if(init.smoke)window.runSmokeTest(init.smokeAgents,init.smokeNotify);
 })().catch(e=>{
   $('#empty-title').textContent='Aplikasi belum siap';
   $('#empty-note').textContent=e.message;

@@ -30,6 +30,7 @@ use windows::{
     core::{HSTRING, Interface, PWSTR, w},
 };
 
+const NOTES: u32 = WM_APP + 8;
 const WAKE: u32 = WM_APP + 2;
 const CLASS: windows::core::PCWSTR = w!("Local.SuperTerminal.Rust.2");
 const TITLE: windows::core::PCWSTR = w!("Super Terminal Rust");
@@ -60,6 +61,34 @@ impl Sink {
         (Self { window: 0, output }, rx)
     }
 
+    pub fn notify(&self, source: &str, prompt: &str, summary: &str) -> bool {
+        let hwnd = HWND(self.window as _);
+        let mut data = tray(hwnd);
+        let title = format!("Selesai · {source}");
+        let prompt = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+        let summary = summary
+            .lines()
+            .find(|s| !s.trim().is_empty())
+            .unwrap_or_default();
+        let body = format!("{}\n{}", short(&prompt, 86), short(summary, 165));
+        unsafe {
+            data.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
+            data.hIcon = LoadIconW(
+                Some(HINSTANCE(GetModuleHandleW(None).unwrap_or_default().0)),
+                windows::core::PCWSTR(1 as _),
+            )
+            .or_else(|_| LoadIconW(None, IDI_APPLICATION))
+            .unwrap_or_default();
+            data.uCallbackMessage = NOTES;
+            data.szTip = wide("Super Terminal · Notulis");
+            let _ = Shell_NotifyIconW(NIM_ADD, &data);
+            data.uFlags = NIF_INFO;
+            data.szInfoTitle = wide(&title);
+            data.szInfo = wide(&body);
+            data.dwInfoFlags = NIIF_INFO;
+            Shell_NotifyIconW(NIM_MODIFY, &data).as_bool()
+        }
+    }
     pub fn busy(&self, v: bool) {
         BUSY.store(v, Ordering::Release);
     }
@@ -76,6 +105,34 @@ impl Sink {
     pub fn event(&self, name: &str, value: Value) -> bool {
         self.send(json!({"event":name,"value":value}))
     }
+}
+fn tray(hwnd: HWND) -> NOTIFYICONDATAW {
+    NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: 1,
+        ..Default::default()
+    }
+}
+fn short(text: &str, limit: usize) -> String {
+    let mut result = String::new();
+    let mut size = 0;
+    for c in text.chars().filter(|c| *c != '\0') {
+        size += c.len_utf16();
+        if size >= limit {
+            result.push('…');
+            break;
+        }
+        result.push(c);
+    }
+    result
+}
+fn wide<const N: usize>(s: &str) -> [u16; N] {
+    let mut buf = [0; N];
+    for (i, c) in short(s, N - 1).encode_utf16().enumerate() {
+        buf[i] = c
+    }
+    buf
 }
 pub fn browse(url: &str) -> Result<()> {
     let result = unsafe {
@@ -182,6 +239,18 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                         }
                     }
                 });
+            }
+            NOTES if matches!(l.0 as u32, NIN_BALLOONUSERCLICK | WM_LBUTTONUP) => {
+                if IsIconic(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, SW_RESTORE);
+                }
+                let _ = SetForegroundWindow(hwnd);
+                EVENTS.with_borrow(|tx| {
+                    if let Some(tx) = tx {
+                        let _ = tx.send(Event::OpenNotes);
+                    }
+                });
+                return LRESULT(0);
             }
             WM_GETMINMAXINFO => {
                 let min = &mut *(l.0 as *mut MINMAXINFO);
@@ -535,6 +604,7 @@ pub fn run(store: Store, bin: Option<PathBuf>, smoke: bool, start: Instant) -> R
         VIEW.set(None);
         EVENTS.set(None);
         let _ = c.Close();
+        let _ = Shell_NotifyIconW(NIM_DELETE, &tray(hwnd));
         let _ = DestroyWindow(hwnd);
         ensure!(msg.wParam.0 == 0, "Antarmuka gagal dimuat.");
         Ok(())

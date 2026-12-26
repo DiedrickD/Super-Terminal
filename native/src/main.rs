@@ -3,6 +3,7 @@ mod codex;
 mod core;
 mod desktop;
 mod launcher;
+mod notulis;
 mod pty;
 mod store;
 use anyhow::{Context, Result};
@@ -38,6 +39,11 @@ fn start(smoke: bool, begin: Instant) -> Result<()> {
     desktop::run(store, codex::find().ok(), smoke, begin)
 }
 fn main() {
+    if env::args_os().nth(1).is_some_and(|s| s == "--notulis-hook") {
+        // A missing/closed inbox must never block the agent or open another UI.
+        let _ = notulis::hooks::receive();
+        return;
+    }
     let begin = Instant::now();
     let smoke = env::args_os().any(|a| a == "--smoke-test");
     if let Err(e) = start(smoke, begin) {

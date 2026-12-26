@@ -5,6 +5,7 @@ fn fixture() -> (Scratch, Engine) {
     let tmp = Scratch::new();
     let store = Store::load(tmp.0.clone(), &tmp.0).unwrap();
     let engine = Engine {
+        notulis: crate::notulis::Notulis::load(&store.base, true),
         store,
         bin: Some(tmp.0.join("absent.exe")),
         sink: Sink::disconnected(),

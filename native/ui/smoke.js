@@ -1,5 +1,5 @@
 'use strict';
-window.runSmokeTest=async(testAgents)=>{
+window.runSmokeTest=async(testAgents,testNotification)=>{
   const delay=ms=>new Promise(ok=>setTimeout(ok,ms));
   const report={pass:false};
   let step='initialize';
@@ -23,6 +23,36 @@ window.runSmokeTest=async(testAgents)=>{
       if(panes.size||!$('#empty-buttons').textContent.includes('Codex hemat')||
         !$('#empty-buttons').textContent.includes('Codex lengkap'))throw new Error('auto launch or missing choices');
     }
+    step='notulis opt-in';
+    const initialNotes=await api.notes();
+    if(initialNotes.config.account||initialNotes.notes.length)throw new Error('Notulis defaults');
+    $('#notulis').click();
+    await until('Notulis options',()=>dialog.open && dialogKey==='notes-config');
+    if($('#notes-account').options.length!==3||$('#notes-account').value||$('#notes-claude').checked||
+       $('#notes-agy').checked||!$('#notes-desktop').checked||!$('#notes-model')||!$('#notes-effort'))throw new Error('Notulis form');
+    const account=$('#notes-account'),save=$('#buttons [type=submit]');
+    if(!save.disabled||$('.notes-more').open)throw new Error('Notulis initial settings');
+    account.selectedIndex=1;
+    account.onchange();
+    if(save.disabled||save.textContent!=='Aktifkan')throw new Error('Notulis activation');
+    account.selectedIndex=0;
+    account.onchange();
+    dialog.close();
+    await api.configureNotes({...initialNotes.config,model:'test-model',effort:'high'});
+    const savedNotes=await api.notes();
+    if(savedNotes.config.account||savedNotes.config.model!=='test-model'||savedNotes.config.effort!=='high')throw new Error('Notulis persistence');
+    const example={at:Date.now(),source:'Codex · Uji',tab:'test',turn:'1',prompt:'contoh '.repeat(70),
+      summary:'Kesimpulan — Berhasil.\nKonteks — CSV.\nPertanyaan — Lanjutkan?'};
+    notulis.show({...savedNotes,notes:[example]});
+    if(document.querySelectorAll('.note-summary b').length!==3||!$('.notes-prompt')||
+      $('.notes-prompt p').textContent!==example.prompt)throw new Error('Notulis content');
+    $('#body .notes-tools button').click();
+    await until('Notulis edit',()=>dialogKey==='notes-config');
+    if(!$('.notes-more').open||$('#notes-effort').value!=='high'||$('#notes-model').value!=='test-model')throw new Error('Notulis advanced options');
+    dialog.close();
+    report.notulis=true;
+    if(testNotification){await api.testNotes();report.notificationAccepted=true;}
+    onState({...original,profiles:ready,active:'default'});
     step='terminal menu with Codex';
     $('#menu').click();
     for(const title of ['Codex hemat','Codex lengkap','Riwayat · lengkap','Antigravity','Claude Code','PowerShell']) {
@@ -149,8 +179,10 @@ window.runSmokeTest=async(testAgents)=>{
     report.warmEchoMedianMs=Number(((echo[2]+echo[3])/2).toFixed(2));
     // Send the same signals as Codex through real ConPTY, without a model call.
     const signal=status=>t.term.input("[Console]::Write([string][char]27+']7501;state="+status+":app=codex'+[char]7)\r",true);
+    const header=$('.tab.on'),card=$('.profile.selected');
     signal('working');
     await until('turn started',()=>$('.tab.on .running') && $('.selected .live.running'));
+    if(header!==$('.tab.on') || card!==$('.profile.selected'))throw new Error('status replaced tab or profile');
     step='switch accounts';
     const times=[];
     for(let i=0;i<20;i++){
@@ -162,7 +194,7 @@ window.runSmokeTest=async(testAgents)=>{
     times.sort((a,b)=>a-b);
     report.switchMedianMs=Number(((times[9]+times[10])/2).toFixed(2));
     report.switchP95Ms=Number(times[18].toFixed(2));
-    if(selected()!==t||!has('RUSTPTY731'))throw new Error('tab lost');
+    if(header!==$('.tab.on') || selected()!==t||!has('RUSTPTY731'))throw new Error('tab lost');
     signal('done');
     await until('turn completed',()=>$('.tab.on .done')?.textContent==='Selesai' && $('.selected .live.done'));
     if(current().running!==1 || t.exited || selected()!==t)throw new Error('turn closed session');
