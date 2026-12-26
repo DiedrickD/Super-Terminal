@@ -387,16 +387,9 @@ function onState(next) {
 api.listen('output',({id,bytes})=>{
   const t=panes.get(id);
   if(!t)return;
-  let buf;
-  if(Uint8Array.fromBase64)buf=Uint8Array.fromBase64(bytes);
-  else {
-    const binary=atob(bytes);
-    buf=new Uint8Array(binary.length);
-    for(let i=0;i<buf.length;i++)buf[i]=binary.charCodeAt(i);
-  }
   t.loading?.remove();
   t.loading=null;
-  t.term.write(buf,()=>api.ack({id}));
+  t.term.write(bytes,()=>api.ack({id}));
   lookSoon(t);
 });
 api.listen('exit',({id,exitCode})=>{

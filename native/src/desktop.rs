@@ -3,17 +3,20 @@ use crate::{
     store::Store,
 };
 use anyhow::{Context, Result, ensure};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
     fs,
+    os::windows::fs::OpenOptionsExt,
     path::{Path, PathBuf},
+    rc::Rc,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
         mpsc,
     },
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::Win32::{
@@ -30,6 +33,7 @@ use windows::{
     core::{HSTRING, Interface, PWSTR, w},
 };
 
+include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 const NOTES: u32 = WM_APP + 8;
 const WAKE: u32 = WM_APP + 2;
 const CLASS: windows::core::PCWSTR = w!("Local.SuperTerminal.Rust.2");
@@ -38,14 +42,19 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 thread_local! {
     static READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static MINIMIZED: Cell<bool> = const { Cell::new(false) };
+    static RING: RefCell<Option<Ring>> = const { RefCell::new(None) };
     static VIEW:RefCell<Option<ICoreWebView2Controller>>=const{RefCell::new(None)};
     static EVENTS:RefCell<Option<mpsc::Sender<Event>>>=const{RefCell::new(None)};
 }
 
+enum Message {
+    Json(Value),
+    Output(String, Vec<u8>),
+}
 #[derive(Clone)]
 pub struct Sink {
     window: isize,
-    output: mpsc::Sender<Value>,
+    output: mpsc::Sender<Message>,
 }
 impl Sink {
     #[cfg(test)]
@@ -59,7 +68,19 @@ impl Sink {
     #[cfg(test)]
     pub fn capture() -> (Self, mpsc::Receiver<Value>) {
         let (output, rx) = mpsc::channel();
-        (Self { window: 0, output }, rx)
+        let (tx, values) = mpsc::channel();
+        thread::spawn(move || {
+            for m in rx {
+                let value = match m {
+                    Message::Json(v) => v,
+                    Message::Output(id, bytes) => encoded(&id, &bytes),
+                };
+                if tx.send(value).is_err() {
+                    break;
+                }
+            }
+        });
+        (Self { window: 0, output }, values)
     }
 
     /// `blocked` shows the Windows warning icon, so blockers stand out from results.
@@ -93,7 +114,13 @@ impl Sink {
         BUSY.store(v, Ordering::Release);
     }
     pub fn send(&self, v: Value) -> bool {
-        if self.output.send(v).is_err() {
+        self.post(Message::Json(v))
+    }
+    pub fn output(&self, id: &str, bytes: &[u8]) -> bool {
+        self.post(Message::Output(id.into(), bytes.into()))
+    }
+    fn post(&self, m: Message) -> bool {
+        if self.output.send(m).is_err() {
             return false;
         }
         #[cfg(test)]
@@ -104,6 +131,94 @@ impl Sink {
     }
     pub fn event(&self, name: &str, value: Value) -> bool {
         self.send(json!({"event":name,"value":value}))
+    }
+}
+fn encoded(id: &str, bytes: &[u8]) -> Value {
+    json!({"event":"output","value":{"id":id,"text":STANDARD.encode(bytes)}})
+}
+const SLOTS: usize = 64;
+const SLOT: usize = 32768;
+/// Memory shared with the page. JSON messages cost milliseconds for a full chunk of output,
+/// so the bytes go here and only their position is sent. One flag per slot comes first:
+/// the app sets it and the page clears it after copying the bytes.
+struct Ring {
+    buffer: ICoreWebView2SharedBuffer,
+    start: *mut u8,
+    next: usize,
+    ready: bool,
+}
+impl Ring {
+    fn new(env: &ICoreWebView2Environment, web: &ICoreWebView2) -> windows::core::Result<Self> {
+        unsafe {
+            let env: ICoreWebView2Environment12 = env.cast()?;
+            let buffer = env.CreateSharedBuffer((SLOTS + SLOTS * SLOT) as u64)?;
+            let mut start = std::ptr::null_mut();
+            buffer.Buffer(&mut start)?;
+            web.cast::<ICoreWebView2_17>()?.PostSharedBufferToScript(
+                &buffer,
+                COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_WRITE,
+                w!("{}"),
+            )?;
+            Ok(Self {
+                buffer,
+                start,
+                next: 0,
+                ready: false,
+            })
+        }
+    }
+    /// Nothing when the page has not caught up. The caller then sends the bytes as text.
+    fn put(&mut self, id: &str, bytes: &[u8]) -> Option<Value> {
+        let slot = self.next;
+        // The flags stay valid as long as `buffer` is open.
+        let flag = unsafe { AtomicU8::from_ptr(self.start.add(slot)) };
+        if !self.ready || bytes.len() > SLOT || flag.load(Ordering::Acquire) != 0 {
+            return None;
+        }
+        let at = SLOTS + slot * SLOT;
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), self.start.add(at), bytes.len()) };
+        flag.store(1, Ordering::Release);
+        self.next = (slot + 1) % SLOTS;
+        Some(json!({"event":"output","value":{"id":id,"slot":slot,"at":at,"size":bytes.len()}}))
+    }
+}
+impl Drop for Ring {
+    fn drop(&mut self) {
+        let _ = unsafe { self.buffer.Close() };
+    }
+}
+/// Answers the page's own files from memory. Every other address does not exist.
+fn serve(
+    env: &ICoreWebView2Environment,
+    args: &ICoreWebView2WebResourceRequestedEventArgs,
+) -> windows::core::Result<()> {
+    unsafe {
+        let mut uri = PWSTR::null();
+        args.Request()?.Uri(&mut uri)?;
+        let uri = CoTaskMemPWSTR::from(uri).to_string();
+        let file = ASSETS
+            .iter()
+            .find(|(name, _)| uri.strip_prefix(ORIGIN) == Some(*name));
+        let (body, status, reason, headers) = match file {
+            Some(("", page)) => (
+                *page,
+                200,
+                w!("OK"),
+                w!("Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store"),
+            ),
+            Some((_, script)) => (
+                *script,
+                200,
+                w!("OK"),
+                w!(
+                    "Content-Type: text/javascript; charset=utf-8\r\nCache-Control: max-age=31536000, immutable\r\nX-Content-Type-Options: nosniff"
+                ),
+            ),
+            None => (&[][..], 404, w!("Not Found"), w!("")),
+        };
+        let body = SHCreateMemStream(Some(body));
+        let reply = env.CreateWebResourceResponse(body.as_ref(), status, reason, headers)?;
+        args.SetResponse(&reply)
     }
 }
 fn tray(hwnd: HWND) -> NOTIFYICONDATAW {
@@ -379,7 +494,10 @@ fn window(smoke: bool) -> Result<HWND> {
         Ok(hwnd)
     }
 }
-fn controller(hwnd: HWND, dir: &Path) -> Result<ICoreWebView2Controller> {
+fn controller(
+    hwnd: HWND,
+    dir: &Path,
+) -> Result<(ICoreWebView2Environment, ICoreWebView2Controller)> {
     let user = HSTRING::from(dir);
     let (tx, rx) = mpsc::channel();
     CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
@@ -396,10 +514,12 @@ fn controller(hwnd: HWND, dir: &Path) -> Result<ICoreWebView2Controller> {
     let env = rx.recv()?.context(
         "WebView2 tidak tersedia. Pasang WebView2 Runtime, lalu buka lagi Super Terminal.",
     )?;
+    let maker = env.clone();
     let (tx, rx) = mpsc::channel();
     CreateCoreWebView2ControllerCompletedHandler::wait_for_async_operation(
         Box::new(move |handler| unsafe {
-            env.CreateCoreWebView2Controller(hwnd, &handler)
+            maker
+                .CreateCoreWebView2Controller(hwnd, &handler)
                 .map_err(webview2_com::Error::WindowsError)
         }),
         Box::new(move |error, controller| {
@@ -441,13 +561,21 @@ fn controller(hwnd: HWND, dir: &Path) -> Result<ICoreWebView2Controller> {
                     let mut uri = PWSTR::null();
                     a.Uri(&mut uri)?;
                     let origin = CoTaskMemPWSTR::from(uri).to_string();
-                    if !first || !(origin == "about:blank" || origin.starts_with("data:text/html"))
-                    {
+                    if !first || origin != ORIGIN {
                         a.SetCancel(true)?;
                     }
                     first = false;
                 }
                 Ok(())
+            })),
+            &mut token,
+        )?;
+        web.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
+        let host = env.clone();
+        web.add_WebResourceRequested(
+            &WebResourceRequestedEventHandler::create(Box::new(move |_, args| match args {
+                Some(args) => serve(&host, &args),
+                None => Ok(()),
             })),
             &mut token,
         )?;
@@ -470,20 +598,49 @@ fn controller(hwnd: HWND, dir: &Path) -> Result<ICoreWebView2Controller> {
             &mut token,
         )?;
     }
-    Ok(c)
+    Ok((env, c))
 }
 
-// Only the compiled runtime is executable. Never interpolate a message or PTY
-// data into the script. Completion is asynchronous on the window thread.
-fn load_terminal(web: &ICoreWebView2, sink: &Sink, id: u64) {
-    let bundle = include_str!(concat!(env!("OUT_DIR"), "/terminal-runtime.js"));
-    let output = sink.clone();
-    let done = ExecuteScriptCompletedHandler::create(Box::new(move |status, result| {
-        output.send(json!({"id":id,"value":status.is_ok() && result == "true"}));
-        Ok(())
-    }));
-    if unsafe { web.ExecuteScript(&HSTRING::from(bundle), &done) }.is_err() {
-        sink.send(json!({"id":id,"value":false}));
+/// A browser that is still closing makes the next start wait about six seconds.
+/// The file stays locked until this app has seen its browser exit.
+fn lock(dir: &Path) -> Option<fs::File> {
+    let _ = fs::create_dir_all(dir);
+    let end = Instant::now() + Duration::from_secs(4);
+    loop {
+        let mut options = fs::OpenOptions::new();
+        let options = options.write(true).create(true).truncate(true);
+        match options.share_mode(0).open(dir.join("app.lock")) {
+            Ok(file) => return Some(file),
+            Err(_) if Instant::now() < end => thread::sleep(Duration::from_millis(20)),
+            Err(_) => return None,
+        }
+    }
+}
+fn close_browser(hwnd: HWND, env: &ICoreWebView2Environment, view: &ICoreWebView2Controller) {
+    let exited = Rc::new(Cell::new(false));
+    let flag = exited.clone();
+    let mut token = 0;
+    unsafe {
+        let watched = env.cast::<ICoreWebView2Environment5>().and_then(|e| {
+            e.add_BrowserProcessExited(
+                &BrowserProcessExitedEventHandler::create(Box::new(move |_, _| {
+                    flag.set(true);
+                    Ok(())
+                })),
+                &mut token,
+            )
+        });
+        let _ = view.Close();
+        // Gone at once, so a new start does not mistake it for a running app.
+        let _ = DestroyWindow(hwnd);
+        let end = Instant::now() + Duration::from_secs(3);
+        let mut msg = MSG::default();
+        while watched.is_ok() && !exited.get() && Instant::now() < end {
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                DispatchMessageW(&msg);
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 }
 
@@ -506,14 +663,16 @@ pub fn run(store: Store, bin: Option<PathBuf>, smoke: bool, start: Instant) -> R
             output: out,
         };
         let events = tx.clone();
-        let loader = sink.clone();
         EVENTS.set(Some(tx.clone()));
         let base = store.base.clone();
         let engine = thread::spawn(move || Engine::run(store, bin, sink, smoke, events, rx));
-        let c = controller(hwnd, &base.join("webview-rust"))?;
+        let data = base.join("webview-rust");
+        let _lock = lock(&data);
+        let (env, c) = controller(hwnd, &data)?;
         VIEW.set(Some(c.clone()));
         let web = c.CoreWebView2()?;
         let mut token = 0;
+        let host = env.clone();
         let mut ready = false;
         let sender = tx.clone();
         let log = base.join("startup-ms.txt");
@@ -523,7 +682,7 @@ pub fn run(store: Store, bin: Option<PathBuf>, smoke: bool, start: Instant) -> R
                 let Some(a) = a else { return Ok(()) };
                 let mut source = PWSTR::null();
                 a.Source(&mut source)?;
-                if CoTaskMemPWSTR::from(source).to_string() != "about:blank" {
+                if CoTaskMemPWSTR::from(source).to_string() != ORIGIN {
                     return Ok(());
                 }
                 let mut msg = PWSTR::null();
@@ -531,13 +690,14 @@ pub fn run(store: Store, bin: Option<PathBuf>, smoke: bool, start: Instant) -> R
                 let message = CoTaskMemPWSTR::from(msg).to_string();
                 if let Ok(call) = serde_json::from_str::<Call>(&message) {
                     match call.method.as_str() {
-                        "loadTerminal" => {
-                            if let Some(web) = web {
-                                load_terminal(&web, &loader, call.id);
+                        "ring" => RING.with_borrow_mut(|r| {
+                            if let Some(ring) = r {
+                                ring.ready = true;
                             }
-                        }
+                        }),
                         "ready" if !ready => {
                             ready = true;
+                            RING.set(web.and_then(|web| Ring::new(&host, &web).ok()));
                             READY.set(true);
                             let _ = fs::write(&log, start.elapsed().as_millis().to_string());
                             if !smoke {
@@ -584,15 +744,18 @@ pub fn run(store: Store, bin: Option<PathBuf>, smoke: bool, start: Instant) -> R
                 Ok(())
             })),&mut token)?;
         }
-        web.NavigateToString(&HSTRING::from(include_str!(concat!(
-            env!("OUT_DIR"),
-            "/index.html"
-        ))))?;
+        web.Navigate(&HSTRING::from(ORIGIN))?;
         let timer = SetTimer(Some(hwnd), 1, if smoke { 40000 } else { 12000 }, None);
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
             if msg.message == WAKE {
-                for v in read.try_iter().take(24) {
+                for m in read.try_iter().take(24) {
+                    let v = match m {
+                        Message::Json(v) => v,
+                        Message::Output(id, bytes) => RING
+                            .with_borrow_mut(|r| r.as_mut().and_then(|r| r.put(&id, &bytes)))
+                            .unwrap_or_else(|| encoded(&id, &bytes)),
+                    };
                     let _ = web.PostWebMessageAsJson(&HSTRING::from(v.to_string()));
                 }
             } else if msg.message == WAKE + 1 {
@@ -622,11 +785,11 @@ pub fn run(store: Store, bin: Option<PathBuf>, smoke: bool, start: Instant) -> R
         }
         let _ = tx.send(Event::Stop);
         let _ = engine.join();
+        RING.set(None);
         VIEW.set(None);
         EVENTS.set(None);
-        let _ = c.Close();
         let _ = Shell_NotifyIconW(NIM_DELETE, &tray(hwnd));
-        let _ = DestroyWindow(hwnd);
+        close_browser(hwnd, &env, &c);
         ensure!(msg.wParam.0 == 0, "Antarmuka gagal dimuat.");
         Ok(())
     }
