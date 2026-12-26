@@ -244,7 +244,7 @@ function settings(suggest) {
   const since=field(general,'blocked-since','Blocker mulai tanggal',state.blockedSince,'date');
   general.append(el('p','note','Pekerjaan yang terakhir aktif sebelum tanggal ini tidak dihitung terblokir. Kosongkan untuk menghitung semuanya.'));
   const tools=check(general,'Muat semua alat MCP di Codex','Lebih lambat dibuka dan memakai lebih banyak memori.',state.tools);
-  const motion=check(general,'Animasi lubang hitam','Berhenti sendiri saat jendela tidak dipakai.',state.motion);
+  const motion=check(general,'Animasi lubang hitam','Melambat saat jendela tidak dipakai, berhenti saat jendela diminimalkan.',state.motion);
   const size=el('div','size','Ukuran tulisan terminal'),output=el('output','',fontSize);
   const step=n=>()=>{zoom(n);output.textContent=fontSize;};
   size.append(el('span','push'),hint(button('','minus',step(-1),'icon'),'Perkecil'),output,hint(button('','plus',step(1),'icon'),'Perbesar'));
