@@ -1,5 +1,6 @@
 'use strict';
 window.runSmokeTest=async testAgents=>{
+  const hours=3600000;
   const delay=ms=>new Promise(ok=>setTimeout(ok,ms));
   const report={pass:false};
   let step='initialize';
@@ -79,6 +80,27 @@ window.runSmokeTest=async testAgents=>{
     $('#search').value='sapaan UNIK';$('#search').oninput({target:$('#search')});
     must(headings()==='Obrolan','search');
     $('#search').value='';$('#search').oninput({target:$('#search')});
+
+    step='recent, stopped and postponed work';
+    Object.assign(rowOf('claude:c'),{seen:Date.now()});
+    Object.assign(rowOf('claude:b'),{later:Date.now()});
+    Object.assign(rowOf('claude:z0'),{stopped:Date.now()});
+    drawWork();
+    must(headings()==='Butuh kamu,Berjalan,Lanjut nanti,Dihentikan,Baru dikerjakan,Belum selesai','identifiers '+headings());
+    must($('.row.recent .level').textContent.startsWith('dibuka')&&$('.row.recent').dataset.key==='claude:c','recent work');
+    pick('claude:b');
+    must($('#detail .tools').textContent.includes('Hapus pengingat'),'reminder can be dismissed');
+    pick('');
+    rowOf('claude:c').seen=Date.now()-3*hours-1;
+    rowOf('claude:b').later=rowOf('claude:z0').stopped=0;
+    drawWork();
+    must(headings()==='Butuh kamu,Berjalan,Belum selesai,Selesai','recent work expires');
+    step='storage';
+    const usage=await readStorage();
+    must(usage.total>0&&usage.free>0&&$('#storage small').textContent.includes('sisa'),'disk usage');
+    await showStorage();
+    must(dialogKey==='storage'&&$('#body .usage'),'storage dialog');
+    dialog.close();
 
     step='details';
     pick('claude:b');
@@ -195,7 +217,7 @@ window.runSmokeTest=async testAgents=>{
     const previousSample=t.memory;
     $('#term-bar .ram').click();
     await until('private RAM available',()=>t.memory!==previousSample&&t.memory?.bytes>0&&t.memory.processes>=1);
-    must($('.term.on .side-ram').textContent===ramSize(t.memory.bytes)&&$('#term-bar .age').textContent.includes('Terbuka'),'usage labels');
+    must($('.term.on .side-ram').textContent===ramSize(t.memory.bytes)&&$('#term-bar .age').textContent.includes('Dibuka')&&$('#term-bar .ssd').textContent===('SSD '+ramSize(t.memory.written)),'usage labels');
     report.terminalMemory=true;
     step='roundtrip';
     const io=performance.now();
@@ -244,7 +266,12 @@ window.runSmokeTest=async testAgents=>{
     report.stableGrid=true;
     signal('done');
     await until('turn completed',()=>$('.term.on')?.textContent.toLowerCase().includes('selesai menjawab'));
-    must(!t.runAt&&!t.turnClock,'turn clock stopped');
+    must(!t.runAt&&!t.turnClock&&!clockTimer,'turn clock stopped');
+    const frozen=$('.term.on time').textContent;
+    must(frozen===durationText(t.ran),'final time is shown');
+    await delay(1300);
+    drawWork();
+    must($('.term.on time').textContent===frozen,'clock keeps moving after the turn');
     signal('blocked');
     await until('waiting',()=>$('.term.need')?.textContent.includes('jawabanmu'));
     signal('error');

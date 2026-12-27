@@ -170,7 +170,16 @@ impl Client {
     fn new(bin: &Path, home: &Path, cancel: Cancel) -> Result<Self> {
         ensure!(!cancel.stopped(), "Dibatalkan.");
         let mut child = Command::new(bin)
-            .args(["app-server", "--stdio", "-c", r#"model_provider="openai""#])
+            // Without this, every quota check downloads the plugin catalogue into the
+            // profile, and stopping it halfway leaves the unfinished copy behind.
+            .args([
+                "app-server",
+                "--stdio",
+                "-c",
+                r#"model_provider="openai""#,
+                "-c",
+                "features.plugins=false",
+            ])
             .env_clear()
             .envs(crate::launcher::environment(
                 crate::launcher::Kind::Codex,

@@ -82,7 +82,7 @@ function tabStanding(t) {
   const r=rowOf(t.session);
   if(r&&(t.activity!=='open'||t.provider==='antigravity')) {
     const [kind,label]=standing(r);
-    if(t.activity!=='open'||kind==='run')return [kind,label];
+    if(t.activity!=='open'||kind==='run')return [kind,{recent:'Selesai',later:'Lanjut nanti',stop:'Dihentikan'}[kind]||label];
   }
   if(t.activity==='running')return t.why?['need',t.why]:['run','Sedang berjalan'];
   if(t.activity==='waiting'||t.why)return ['need',t.why||'Menunggu jawabanmu'];
@@ -106,14 +106,28 @@ function tickTabs() {
   if(document.hidden)return;
   const now=Date.now();
   for(const t of panes.values()) {
-    if(t.exited||t.opening)continue;
-    const duration=durationText(now-(t.runAt||t.started));
+    // Only work in progress has a moving clock. A finished turn keeps its final time.
+    if(t.exited||t.opening||!t.runAt)continue;
+    const duration=durationText(now-t.runAt);
     if(t.timer)t.timer.textContent=duration;
-    if(view==='terminal'&&t===selected()&&t.age) {
-      t.age.textContent='Terbuka '+durationText(now-t.started);
-      if(t.turnClock)t.turnClock.textContent=duration;
-    }
+    if(t.turnClock&&view==='terminal'&&t===selected())t.turnClock.textContent=duration;
   }
+}
+/** Start, pause or finish the clock of a turn. Waiting for the user does not count as work. */
+function setClock(t,running) {
+  // A failed turn also has a reason, but it is over.
+  const paused=t.activity==='waiting'||t.activity==='running'&&!!t.why;
+  if(running) {
+    t.runAt??=Date.now()-(t.paused||0);
+    t.paused=0;
+    return;
+  }
+  if(t.runAt) {
+    t.ran=Date.now()-t.runAt;
+    t.paused=paused?t.ran:0;
+    t.runAt=null;
+    if(!t.exited)readMemory(t).catch(()=>{});
+  } else if(!paused)t.paused=0;
 }
 async function readMemory(t) {
   if(t.reading||t.exited||!panes.has(t.id))return;
@@ -122,12 +136,15 @@ async function readMemory(t) {
     const sample=await api.terminalMemory(t.id);
     if(t.exited||!panes.has(t.id))return;
     t.memory=sample;
-    const size=sample?ramSize(sample.bytes):'—';
-    const note=(sample?'RAM privat '+sample.processes+' proses, diukur pukul '+clock(sample.at)+' WIB.':'RAM belum terbaca.')+' Klik untuk ukur ulang.';
+    const size=sample?.bytes?ramSize(sample.bytes):'—';
+    const note=(sample?.bytes?'RAM privat '+sample.processes+' proses, diukur pukul '+clock(sample.at)+' WIB.':'RAM belum terbaca.')+' Klik untuk ukur ulang.';
     t.ram.textContent='RAM '+size;
     hint(t.ram,note);
     t.sideRam.textContent=size;
-    t.sideRam.title=sample?'RAM privat diukur pukul '+clock(sample.at)+' WIB':'RAM belum terbaca';
+    const written=sample?.written!=null;
+    t.ssd.textContent='SSD '+(written?ramSize(sample.written):'—');
+    hint(t.ssd,(written?'Ditulis '+ramSize(sample.written)+', dibaca '+ramSize(sample.read)+' sejak terminal dibuka, termasuk proses yang sudah selesai. Data antarproses ikut terhitung, jadi angka ini batas atas.':'Pemakaian SSD belum terbaca.')+' Klik untuk ukur ulang.');
+    t.sideRam.title=(sample?.bytes?'RAM privat diukur pukul '+clock(sample.at)+' WIB':'RAM belum terbaca')+(written?' · SSD ditulis '+ramSize(sample.written):'');
   } finally {t.reading=false;}
 }
 function stopSamples(t) {
@@ -137,7 +154,8 @@ function stopSamples(t) {
 /** Sidebar, badge and terminal header all use the same state. */
 function drawSide() {
   const tabs=[...panes.values()],box=$('#terminals');
-  if(tabs.some(t=>!t.exited&&!t.opening))clockTimer??=setInterval(tickTabs,1000);
+  for(const t of tabs)setClock(t,tabStanding(t)[0]==='run'&&!t.opening&&!t.exited);
+  if(tabs.some(t=>t.runAt))clockTimer??=setInterval(tickTabs,1000);
   else {clearInterval(clockTimer);clockTimer=null;}
   $('#no-terminals').hidden=tabs.length>0;
   for(const [i,t] of tabs.entries()) {
@@ -145,18 +163,18 @@ function drawSide() {
     if(!t.header) {
       t.header=el('div','term');
       t.sideRam=el('data','side-ram');
-      t.ram=button('Ukur RAM','',async()=>{
+      const measure=async()=>{
         await readMemory(t);
-        if(selected()===t&&document.activeElement===t.ram)focusTerminal();
-      },'link ram');
-      t.age=el('time','age');
+        if(selected()===t&&[t.ram,t.ssd].includes(document.activeElement))focusTerminal();
+      };
+      t.ram=button('Ukur RAM','',measure,'link ram');
+      t.ssd=button('SSD —','',measure,'link ram ssd');
+      t.age=el('time','age','Dibuka '+clock(t.started));
       t.header.append(button('','',()=>showTab(t),'pick'),button('','x',()=>closeTab(t),'icon'));
     }
     const on=view==='terminal'&&t.id===activeTab;
     const running=kind==='run'&&!t.opening;
-    if(running)t.runAt??=Date.now();
-    else t.runAt=null;
-    const key=[kind,label,title,on,owner,t.exited,t.opening].join('|');
+    const key=[kind,label,title,on,owner,t.exited,t.opening,t.ran].join('|');
     if(t.headerKey!==key) {
       t.headerKey=key;
       t.header.className='term '+kind+(on?' on':'');
@@ -165,9 +183,9 @@ function drawSide() {
       t.timer=null;
       if(t.exited||t.opening)line.textContent=label+' · '+owner;
       else {
-        t.timer=el('time');
-        t.timer.title=running?'Durasi kerja sejak status berjalan':'Durasi terminal terbuka';
-        line.append(el('span','status',running?'Jalan':label),t.timer,el('span','owner',owner),t.sideRam);
+        t.timer=running||t.ran?el('time','',durationText(running?Date.now()-t.runAt:t.ran)):null;
+        if(t.timer)t.timer.title=running?'Durasi kerja sejak status berjalan':'Lama kerja terakhir';
+        line.append(el('span','status',running?'Jalan':label),...(t.timer?[t.timer]:[]),el('span','owner',owner),t.sideRam);
       }
       b.replaceChildren(mark(kind),info);
       b.setAttribute('aria-current',String(on));
@@ -195,8 +213,8 @@ function drawBar() {
   const t=view==='terminal'&&selected(),bar=$('#term-bar');
   if(!t)return;
   const [kind,label]=tabStanding(t),r=rowOf(t.session),p=account(t.profile);
-  const sub=[label,r&&named(r),t.kind!=='shell'&&p&&accountName(p),t.model,shortPath(t.dir),proofLabel(t)].filter(Boolean).join(' · ');
-  const key=[t.id,tabTitle(t),kind,sub,!!r,t.exited,t.opening].join('|');
+  const sub=[label,r&&named(r),t.kind!=='shell'&&p&&accountName(p),t.model,shortPath(t.dir),!t.runAt&&t.ran&&'bekerja '+durationText(t.ran),proofLabel(t)].filter(Boolean).join(' · ');
+  const key=[t.id,tabTitle(t),kind,sub,!!r,r?.later,t.exited,t.opening].join('|');
   if(bar.dataset.key===key)return;
   bar.dataset.key=key;
   const text=two(tabTitle(t),sub);
@@ -206,7 +224,7 @@ function drawBar() {
     text.lastElementChild.replaceChildren(label+' ',t.turnClock,sub.slice(label.length));
   }
   text.title=t.dir;
-  bar.replaceChildren(mark(kind),text,...(!t.exited&&!t.opening?[t.age,t.ram]:[]),...(r?[button('Lihat rekap','',()=>{showHome();pick(r.key);},'link')]:[]),...(r&&!t.exited?[swap(t,r)]:[]),
+  bar.replaceChildren(mark(kind),text,...(!t.exited&&!t.opening?[t.age,t.ram,t.ssd]:[]),...(r&&!t.exited&&kind!=='run'?[laterButton(r)]:[]),...(r?[button('Lihat rekap','',()=>{showHome();pick(r.key);},'link')]:[]),...(r&&!t.exited?[swap(t,r)]:[]),
     hint(button('','x',()=>closeTab(t),'icon'),'Tutup terminal (Ctrl+Shift+W)'));
 }
 function show(next) {
@@ -230,6 +248,7 @@ function showTab(t) {
   if(!panes.has(t.id))return;
   activeTab=t.id;
   t.seen=Date.now();
+  if(!t.read&&t.activity==='done')saw(t.session,true);
   t.read=true;
   if(t.kind!=='shell'&&!isLogin(t))choose(t.profile);
   show('terminal');
@@ -243,6 +262,7 @@ function showTab(t) {
 function activityChanged(t) {
   if(t.why!==t.screen)t.screen='';
   t.read=view==='terminal'&&t.id===activeTab&&document.hasFocus();
+  if(t.read&&t.activity==='done')saw(t.session,true);
   api.activity({id:t.id,state:t.activity,why:t.why||''});
   drawWork();
   if((view!=='terminal'||t.id!==activeTab)&&document.hasFocus()&&['waiting','error'].includes(t.activity))
@@ -507,9 +527,16 @@ api.listen('activity',({id,state:next,why})=>{
   activityChanged(t);
 });
 api.listen('reveal',id=>{const t=panes.get(id);if(t)showTab(t);else showHome();});
+/** The user told an agent to continue with another account. */
+api.listen('handoff',({id,account:to})=>{
+  const t=panes.get(id),r=rowOf(t?.session);
+  if(!r)return notice('Percakapan ini belum tersimpan. Kirim satu prompt dulu, lalu coba lagi.');
+  notice('Melanjutkan "'+r.title+'" di '+accountName(account(to))+'…');
+  fire(openTab)({kind:'agent',account:to,model:modelOf(to),session:r.key,name:r.title});
+});
 api.listen('notice',message=>notice(message));
 api.listen('state',onState);
-addEventListener('focus',()=>{const t=view==='terminal'&&selected();if(t&&!t.read){t.read=true;drawWork();}});
+addEventListener('focus',()=>{const t=view==='terminal'&&selected();if(t&&!t.read){if(t.activity==='done')saw(t.session,true);t.read=true;drawWork();}});
 $('#home').onclick=showHome;
 $('#settings').onclick=()=>settings();
 document.addEventListener('keydown',e=>{
@@ -543,6 +570,8 @@ document.addEventListener('keydown',e=>{
   space.nova();
   api.ready();
   if(!loaded)api.work().catch(failed);
+  setTimeout(()=>readStorage().catch(()=>{}),init.smoke?0:8000);
+  setInterval(()=>{if(!document.hidden)readStorage().catch(()=>{});},30*60000);
   if(init.smoke)window.runSmokeTest(init.smokeAgents);
 })().catch(e=>{
   $('#list').textContent='Aplikasi belum siap. '+e.message;

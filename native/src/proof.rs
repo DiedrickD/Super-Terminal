@@ -24,6 +24,8 @@ use std::{
 
 const REPORT: &str = "laporan.json";
 const RULES: &str = "aturan.md";
+/// The current code of a folder. After `/clear` the same terminal belongs to another chat.
+const CODE: &str = "id.txt";
 const MAX_REPORT: u64 = 200_000;
 const MAX_IMAGE: u64 = 6_000_000;
 const MAX_IMAGES: usize = 8;
@@ -31,8 +33,10 @@ const MAX_IMAGES: usize = 8;
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Entry {
-    /// Terminal that asked first. Also the name of the folder.
+    /// Name of the folder. Usually the terminal that asked first.
     pub id: String,
+    /// Short name of this chat's evidence, the same in the chat and in the interface.
+    pub code: String,
     /// Conversation, known once the agent has started one.
     pub key: String,
     pub pdf: bool,
@@ -131,10 +135,77 @@ pub struct Report {
     /// What the check removed or changed. Never taken from the agent.
     #[serde(default, skip_deserializing)]
     pub catatan: Vec<String>,
+    /// The block that closes the agent's answer, made from this report.
+    #[serde(default, skip_deserializing)]
+    pub blok: String,
+}
+
+/// A code nobody else in the list has, stable because it is stored with the entry.
+fn code(id: &str, taken: &[String]) -> String {
+    let hex = id.replace('-', "").to_uppercase();
+    (4..=hex.len())
+        .flat_map(|len| (0..=hex.len() - len).map(move |at| (at, len)))
+        .filter_map(|(at, len)| hex.get(at..at + len))
+        .map(|part| format!("BKT-{part}"))
+        .find(|c| !taken.contains(c))
+        .unwrap_or_else(|| format!("BKT-{hex}"))
+}
+/// Fixed text that closes an answer, so a chat can be matched with its report.
+fn block(code: &str, dir: &Path, r: &Report) -> String {
+    let count = |o| r.diharapkan.iter().filter(|c| c.hasil == o).count();
+    let mut out = format!("BUKTI {code}\n");
+    for (n, c) in r.diharapkan.iter().enumerate() {
+        let word = match c.hasil {
+            Outcome::Lulus => "LULUS",
+            Outcome::Gagal => "GAGAL",
+            Outcome::Belum => "BELUM",
+        };
+        let text = c.kriteria.split_whitespace().collect::<Vec<_>>().join(" ");
+        out += &format!("{}. {word} | {}\n", n + 1, clip(&text, 80));
+    }
+    out + &format!(
+        "Total: {} lulus, {} gagal, {} belum\nScreenshot: {} | Benchmark: {}\nLaporan: {}",
+        count(Outcome::Lulus),
+        count(Outcome::Gagal),
+        count(Outcome::Belum),
+        r.gambar.len(),
+        r.benchmark.len(),
+        dir.join(REPORT).display()
+    )
+}
+/// The code in the first line of such a block.
+fn named(answer: &str) -> Option<&str> {
+    answer.lines().rev().find_map(|l| {
+        let l = l.trim_matches(|c: char| c.is_whitespace() || "*#`>_".contains(c));
+        let code = l.strip_prefix("BUKTI ")?.trim();
+        (code.starts_with("BKT-") && !code.contains(' ')).then_some(code)
+    })
 }
 
 /// Standing instruction for the agent of one chat.
-fn rules(dir: &Path) -> String {
+fn rules(dir: &Path, code: &str) -> String {
+    let sample = Report {
+        judul: String::new(),
+        diminta: String::new(),
+        ringkasan: String::new(),
+        diharapkan: [
+            ("Kriteria pertama, singkat", Outcome::Lulus),
+            ("Kriteria kedua, singkat", Outcome::Belum),
+        ]
+        .map(|(text, hasil)| Criterion {
+            kriteria: text.into(),
+            hasil,
+            bukti: String::new(),
+        })
+        .into(),
+        perubahan: vec![],
+        gambar: vec![],
+        benchmark: vec![],
+        belum_dicek: vec![],
+        catatan: vec![],
+        blok: String::new(),
+    };
+    let sample = block(code, dir, &sample);
     let edge = codex::edge().map_or(String::new(), |p| {
         format!(
             " Kalau tidak ada alat browser, Edge bisa memotret halaman: \"{}\" --headless=new --screenshot=<file.png> --window-size=1280,800 <url>.",
@@ -143,6 +214,7 @@ fn rules(dir: &Path) -> String {
     });
     format!(
         r#"MODE BUKTI AKTIF. Pengguna ingin memeriksa sendiri hasil kerjamu.
+Bukti ini hanya milik percakapan ini. Jangan membaca atau mengubah folder bukti lain, walau proyeknya sama.
 Setiap kali satu tugas selesai, sebelum jawaban terakhir, tulis laporan ke folder ini: {dir}
 Untuk obrolan atau pertanyaan biasa, jangan tulis laporan. Tugas berikutnya di percakapan ini menimpa laporan lama.
 
@@ -153,6 +225,9 @@ Cara kerja:
 4. Terakhir, tulis {REPORT} (UTF-8) di folder itu dengan bentuk persis ini:
 {{"judul":"Judul singkat","diminta":"Yang diminta pengguna","ringkasan":"Hasilnya dalam satu atau dua kalimat","diharapkan":[{{"kriteria":"Hasil yang seharusnya terjadi","hasil":"lulus","bukti":"Cara memeriksanya dan apa yang terlihat"}}],"perubahan":["Apa yang berubah bagi pengguna"],"gambar":[{{"file":"sebelum.png","judul":"Apa yang terlihat","tahap":"sebelum"}}],"benchmark":[{{"ukuran":"Waktu buka halaman","sebelum":3.1,"sesudah":1.2,"satuan":"detik","lebih_baik":"turun","cara":"Rata-rata 5 kali buka di komputer ini"}}],"belum_dicek":["Yang belum diperiksa dan alasannya"]}}
 hasil hanya "lulus", "gagal", atau "belum". tahap hanya "sebelum", "sesudah", atau "hasil". Angka benchmark ditulis sebagai angka, dan sebelum boleh null. Daftar yang tidak berlaku dibiarkan kosong.
+5. Tutup jawaban terakhirmu dengan blok ini, di dalam code block, sebagai bagian paling akhir. Bentuk dan urutan barisnya jangan diubah. Isinya harus sama dengan {REPORT}:
+{sample}
+Satu baris untuk setiap kriteria, dengan LULUS, GAGAL, atau BELUM. ID bukti ({code}) bisa berganti, jadi baca dulu {CODE} di folder itu setiap kali menulis blok, dan pakai isinya. Tanpa laporan, jangan menulis blok ini.
 
 Aturan isi:
 - Jangan pernah mengarang bukti, angka, atau screenshot. Yang tidak diperiksa ditulis "belum" dan masuk belum_dicek. Yang gagal ditulis "gagal".
@@ -179,15 +254,19 @@ impl Proof {
     pub fn load(base: &Path) -> Self {
         let root = base.join("bukti");
         let read = fs::read(root.join("daftar.json")).ok();
-        let entries: Vec<Entry> = read
+        let mut entries: Vec<Entry> = read
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
+        entries.retain(|e| store::valid_id(&e.id));
+        // Evidence from earlier versions gets its code here. It follows from the ID, so it stays the same.
+        let mut taken: Vec<_> = entries.iter().map(|e| e.code.clone()).collect();
+        for e in entries.iter_mut().filter(|e| e.code.is_empty()) {
+            e.code = code(&e.id, &taken);
+            taken.push(e.code.clone());
+        }
         Self {
             root,
-            entries: entries
-                .into_iter()
-                .filter(|e| store::valid_id(&e.id))
-                .collect(),
+            entries,
             open: HashMap::new(),
             busy: false,
             next: Instant::now(),
@@ -203,6 +282,31 @@ impl Proof {
     }
     fn dir(&self, id: &str) -> PathBuf {
         self.root.join(id)
+    }
+    fn new_code(&self, id: &str) -> String {
+        let taken: Vec<_> = self.entries.iter().map(|e| e.code.clone()).collect();
+        code(id, &taken)
+    }
+    /// The folder an agent writes to, with its instructions and current code.
+    fn prepare(&self, id: &str, code: &str) -> Result<String> {
+        let dir = self.dir(id);
+        fs::create_dir_all(&dir)?;
+        let text = rules(&dir, code);
+        fs::write(dir.join(RULES), &text)?;
+        fs::write(dir.join(CODE), code)?;
+        Ok(text)
+    }
+    /// Give an entry another folder, together with everything in it.
+    fn rename(&mut self, from: &str, to: &str) -> Result<()> {
+        fs::rename(self.dir(from), self.dir(to))?;
+        let pdf = |id: &str| self.root.join("pdf").join(format!("{id}.pdf"));
+        let moved = fs::rename(pdf(from), pdf(to)).is_ok();
+        let file = pdf(to).to_string_lossy().into_owned();
+        if let Some(e) = self.entries.iter_mut().find(|e| e.id == from) {
+            e.id = to.into();
+            e.file = if moved { file } else { String::new() };
+        }
+        Ok(())
     }
     /// Command line options and an opening prompt for a chat with evidence.
     /// `key` is the conversation that continues, if any.
@@ -224,8 +328,10 @@ impl Proof {
                 store::check_dir(&self.root)?;
                 fs::create_dir_all(self.dir(tab))?;
                 self.entries.retain(|e| e.id != tab);
+                let code = self.new_code(tab);
                 self.entries.push(Entry {
                     id: tab.into(),
+                    code,
                     pdf,
                     ..Default::default()
                 });
@@ -235,9 +341,9 @@ impl Proof {
             _ => return Ok(Default::default()),
         };
         let dir = self.dir(&id);
-        fs::create_dir_all(&dir)?;
-        let text = rules(&dir);
-        fs::write(dir.join(RULES), &text)?;
+        let code = self.entries.iter().find(|e| e.id == id);
+        let code = code.map(|e| e.code.clone()).unwrap_or_default();
+        let text = self.prepare(&id, &code)?;
         self.open.insert(tab.into(), id);
         self.next = Instant::now();
         let ask = format!(
@@ -259,12 +365,65 @@ impl Proof {
         })
     }
     pub fn link(&mut self, tab: &str, key: &str) {
-        let Some(id) = self.open.get(tab) else {
+        let Some(id) = self.open.get(tab).cloned() else {
             return;
         };
-        if let Some(e) = self.entries.iter_mut().find(|e| e.id == *id)
-            && e.key != key
-        {
+        let Some(e) = self.entries.iter_mut().find(|e| e.id == id) else {
+            return;
+        };
+        if e.key == key {
+            return;
+        }
+        if e.key.is_empty() {
+            e.key = key.into();
+            return self.save();
+        }
+        // A report being checked keeps its folder. The next scan tries again.
+        if !self.busy && self.switch(&id, key).is_ok() {
+            self.save();
+        }
+    }
+    /// The terminal moved to another conversation, for example with `/clear`. Its agent keeps
+    /// writing to the same folder, so the earlier chat takes its evidence to a folder of its own.
+    fn switch(&mut self, id: &str, key: &str) -> Result<()> {
+        let pdf = self.entries.iter().any(|e| e.id == id && e.pdf);
+        let kept = uuid::Uuid::new_v4().to_string();
+        let back = self.entry(key).map(|e| e.id.clone());
+        self.rename(id, &kept)?;
+        let code = match back {
+            // A conversation that had evidence before gets it back.
+            Some(old) => {
+                if let Err(e) = self.rename(&old, id) {
+                    self.rename(&kept, id)?;
+                    return Err(e);
+                }
+                let found = self.entries.iter().find(|e| e.id == id);
+                found.map(|e| e.code.clone()).unwrap_or_default()
+            }
+            None => {
+                let code = self.new_code(&uuid::Uuid::new_v4().to_string());
+                self.entries.push(Entry {
+                    id: id.into(),
+                    code: code.clone(),
+                    key: key.into(),
+                    pdf,
+                    ..Default::default()
+                });
+                code
+            }
+        };
+        // A report written just before the switch is still checked, for the chat that wrote it.
+        self.open.insert(kept.clone(), kept);
+        self.prepare(id, &code).map(|_| ())
+    }
+    /// With several terminals in one folder the owner of a chat is uncertain. Its answer names the evidence.
+    pub fn claim(&mut self, key: &str, answer: &str) {
+        let Some(code) = named(answer) else { return };
+        if self.entry(key).is_some() {
+            return;
+        }
+        let mut free = self.entries.iter_mut();
+        if let Some(e) = free.find(|e| e.key.is_empty() && e.code == code) {
             e.key = key.into();
             self.save();
         }
@@ -352,19 +511,29 @@ impl Proof {
     }
     /// Short facts per conversation. The report itself is read when it is shown.
     pub fn state(&self) -> Value {
-        let rows = self.entries.iter().filter(|e| !e.key.is_empty());
-        let rows = rows.map(|e| {
-            let ready = json!({"pdf":e.pdf,"at":e.at,"title":e.title,"error":e.error,
+        let mut rows = serde_json::Map::new();
+        for e in &self.entries {
+            let ready = json!({"code":e.code,"pdf":e.pdf,"at":e.at,"title":e.title,"error":e.error,
                 "file":!e.file.is_empty() && Path::new(&e.file).is_file()});
-            (e.key.clone(), ready)
-        });
-        Value::Object(rows.collect())
+            if !e.key.is_empty() {
+                rows.insert(e.key.clone(), ready);
+                continue;
+            }
+            // Not matched with a conversation yet, but its terminal is known.
+            for (tab, _) in self.open.iter().filter(|(_, id)| **id == e.id) {
+                rows.insert(format!("tab:{tab}"), ready.clone());
+            }
+        }
+        Value::Object(rows)
     }
     pub fn report(&self, key: &str) -> Result<Report> {
         let e = self
             .entry(key)
             .context("Belum ada bukti di percakapan ini.")?;
-        read(&self.dir(&e.id))
+        let dir = self.dir(&e.id);
+        let mut report = read(&dir)?;
+        report.blok = block(&e.code, &dir, &report);
+        Ok(report)
     }
     pub fn folder(&self, key: &str) -> Result<PathBuf> {
         let e = self
@@ -868,6 +1037,112 @@ mod tests {
             .start(&tab, "", Some(false), Kind::Codex, &d.0, &d.0)
             .unwrap();
         assert!(args.is_empty() && prompt.contains(RULES));
+    }
+    #[test]
+    fn two_chats_in_one_folder_never_share_evidence() {
+        let d = Scratch::new();
+        let mut p = Proof::load(&d.0);
+        let tab = || uuid::Uuid::new_v4().to_string();
+        let (a, b) = (tab(), tab());
+        let claude = Kind::Agent(Agent::Claude, Action::Start);
+        for t in [&a, &b] {
+            p.start(t, "", Some(false), claude, &d.0, &d.0).unwrap();
+        }
+        let codes = p.state();
+        let code = |s: &Value, key: &str| s[key]["code"].as_str().unwrap().to_owned();
+        let (one, two) = (
+            code(&codes, &format!("tab:{a}")),
+            code(&codes, &format!("tab:{b}")),
+        );
+        assert!(one != two && one.starts_with("BKT-") && one.len() == 8);
+        // The first is matched by its terminal, the second only by its answer.
+        p.link(&a, "codex:a");
+        p.claim("codex:lain", "Belum ada blok. BKT-0000");
+        p.claim("codex:a", &format!("```\nBUKTI {two}\n```"));
+        assert_eq!(p.entry("codex:a").unwrap().code, one);
+        p.claim(
+            "codex:b",
+            &format!("Beres.\n```\nBUKTI {two}\n1. LULUS | x\n```"),
+        );
+        p.claim("codex:c", &format!("BUKTI {two}"));
+        assert!(p.entry("codex:lain").is_none() && p.entry("codex:c").is_none());
+        for (t, title) in [(&a, "Satu"), (&b, "Dua")] {
+            let mut v = sample();
+            v["judul"] = json!(title);
+            put(&p.dir(t), &v);
+        }
+        assert_eq!(p.report("codex:a").unwrap().judul, "Satu");
+        assert_eq!(p.report("codex:b").unwrap().judul, "Dua");
+        // `/clear`: the same terminal starts another chat and the first keeps its report.
+        p.link(&a, "codex:baru");
+        assert_eq!(p.report("codex:a").unwrap().judul, "Satu");
+        assert!(p.report("codex:baru").is_err());
+        let new = code(&p.state(), "codex:baru");
+        assert!(new != one && new != two);
+        assert_eq!(fs::read_to_string(p.dir(&a).join(CODE)).unwrap(), new);
+        assert!(p.dir(&a).join(RULES).is_file());
+        let mut v = sample();
+        v["judul"] = json!("Tiga");
+        put(&p.dir(&a), &v);
+        // Back to the first chat, then restart.
+        p.link(&a, "codex:a");
+        let p = Proof::load(&d.0);
+        for (key, title, id) in [
+            ("codex:a", "Satu", &one),
+            ("codex:b", "Dua", &two),
+            ("codex:baru", "Tiga", &new),
+        ] {
+            assert_eq!(p.report(key).unwrap().judul, title);
+            assert_eq!(&code(&p.state(), key), id);
+        }
+        assert_eq!(p.folder("codex:a").unwrap(), p.dir(&a));
+    }
+    #[test]
+    fn evidence_from_earlier_versions_gets_a_stable_code() {
+        let d = Scratch::new();
+        let root = d.0.join("bukti");
+        let ids = [
+            "7f3a0000-0000-4000-8000-000000000001",
+            "7f3a0000-0000-4000-8000-000000000002",
+        ];
+        for id in ids {
+            fs::create_dir_all(root.join(id)).unwrap();
+            put(&root.join(id), &sample());
+        }
+        let list = json!([{"id":ids[0],"key":"claude:a","at":5,"title":"Filter kota"},{"id":ids[1],"key":"claude:b"}]);
+        fs::write(root.join("daftar.json"), list.to_string()).unwrap();
+        let state = Proof::load(&d.0).state();
+        assert_eq!(state["claude:a"]["code"], "BKT-7F3A");
+        assert_ne!(state["claude:b"]["code"], "BKT-7F3A");
+        assert_eq!(state, Proof::load(&d.0).state());
+        assert_eq!(
+            Proof::load(&d.0).report("claude:b").unwrap().judul,
+            "Filter kota"
+        );
+    }
+    #[test]
+    fn the_block_has_one_fixed_form() {
+        let d = Scratch::new();
+        let mut v = sample();
+        v["diharapkan"] = json!([
+            {"kriteria":"Daftar\ntersaring","hasil":"lulus","bukti":"Dicoba"},
+            {"kriteria":"Cepat","hasil":"lulus","bukti":""},
+            {"kriteria":"Rapi","hasil":"gagal","bukti":"Terpotong"}]);
+        v["benchmark"] = json!([{"ukuran":"x","sesudah":1}]);
+        put(&d.0, &v);
+        let text = block("BKT-7F3A", &d.0, &read(&d.0).unwrap());
+        assert_eq!(
+            text,
+            format!(
+                "BUKTI BKT-7F3A\n1. LULUS | Daftar tersaring\n2. BELUM | Cepat\n3. GAGAL | Rapi\nTotal: 1 lulus, 1 gagal, 1 belum\nScreenshot: 0 | Benchmark: 1\nLaporan: {}",
+                d.0.join(REPORT).display()
+            )
+        );
+        assert_eq!(named(&format!("Selesai.\n\n{text}")), Some("BKT-7F3A"));
+        assert_eq!(named("**BUKTI BKT-7F3A**"), Some("BKT-7F3A"));
+        assert_eq!(named("Lihat BUKTI BKT-7F3A tadi"), None);
+        let rules = rules(&d.0, "BKT-7F3A");
+        assert!(rules.contains("BUKTI BKT-7F3A\n1. LULUS | ") && rules.contains(CODE));
     }
     #[test]
     fn a_changed_report_is_read_once() {

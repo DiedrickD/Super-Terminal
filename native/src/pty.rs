@@ -424,6 +424,25 @@ impl Tab {
         }
         (total > 0).then_some((total, members.count))
     }
+    /// Bytes read and written by every process this terminal has run, including finished ones.
+    /// Windows counts pipes between processes as well, so this is an upper bound for the SSD.
+    pub fn traffic(&self) -> Option<(u64, u64)> {
+        let mut info = JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION::default();
+        unsafe {
+            QueryInformationJobObject(
+                Some(raw(&self.job)),
+                JobObjectBasicAndIoAccountingInformation,
+                (&raw mut info).cast(),
+                size_of::<JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION>() as u32,
+                None,
+            )
+            .ok()?;
+        }
+        Some((
+            info.IoInfo.ReadTransferCount,
+            info.IoInfo.WriteTransferCount,
+        ))
+    }
     pub fn input(&self, text: String) {
         let _ = self.actions.send(Action::Write(text));
     }
@@ -642,6 +661,20 @@ mod tests {
         shell.until("CHILD731");
         let (both, count) = shell.tab.memory().unwrap();
         assert!(both > base && count == 2);
+    }
+    #[test]
+    fn traffic_counts_files_written_by_the_terminal() {
+        let mut shell = Shell::start();
+        let file = env::temp_dir().join(format!("st-io-{}.bin", uuid::Uuid::new_v4()));
+        let (_, before) = shell.tab.traffic().unwrap();
+        shell.tab.input(format!(
+            "[IO.File]::WriteAllBytes('{}',(New-Object byte[] 3000000)); 'TUL'+'IS9'\r",
+            file.display()
+        ));
+        shell.until("TULIS9");
+        let (_, after) = shell.tab.traffic().unwrap();
+        let _ = std::fs::remove_file(file);
+        assert!(after - before >= 3_000_000);
     }
     #[test]
     #[ignore = "Measures the console host for about ten seconds"]

@@ -14,6 +14,7 @@ fn fixture() -> (Scratch, Engine) {
         told: HashSet::new(),
         handoffs: vec![],
         reminder: Instant::now(),
+        asked: HashMap::new(),
         tools: HashMap::new(),
         warming: false,
         digest: Digest::load(&store.base),

@@ -44,7 +44,7 @@
     script.onerror=()=>resolve(false);
     document.head.append(script);
   });
-  for(const name of ['state','work','history','choose','useFolder','mark','rename','configure','refresh','edit','login','cancel','remove','folder','addAccount','keyLogin','billing','usage','open','close','proof','proofFolder','proofPdf']){
+  for(const name of ['state','work','history','choose','useFolder','mark','seen','later','storage','rename','configure','refresh','edit','login','cancel','remove','folder','addAccount','keyLogin','billing','usage','open','close','proof','proofFolder','proofPdf']){
     desk[name]=arg=>call(name,arg);
   }
   for(const name of ['input','activity','attention','visible','ack','resize','ready','smokeResult'])desk[name]=arg=>post(name,arg);

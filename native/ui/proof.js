@@ -20,9 +20,9 @@ function takeProof() {
 }
 /** What the header of an open terminal says about it. */
 function proofLabel(t) {
-  const p=proofs[t.session],o=t.options;
+  const p=proofs[t.session]||proofs['tab:'+t.id],o=t.options;
   if(!p&&!(o.proof&&!o.session))return '';
-  return p?.at?'Bukti siap':(p?p.pdf:o.pdf)?'Bukti dan PDF diminta':'Bukti diminta';
+  return (p?.at?'Bukti siap':(p?p.pdf:o.pdf)?'Bukti dan PDF diminta':'Bukti diminta')+(p?.code?' '+p.code:'');
 }
 const outcomes={lulus:['check','Lulus'],gagal:['x','Gagal'],belum:['minus','Belum diperiksa']};
 const stages={sebelum:'Sebelum',sesudah:'Sesudah',hasil:'Hasil'};
@@ -47,7 +47,9 @@ function proofBox(r) {
   const p=proofs[r.key];
   if(!p)return null;
   const box=el('section','proof');
-  box.append(el('h3','','Bukti'));
+  const head=el('h3','','Bukti ');
+  if(p.code)head.append(hint(button(p.code,'',()=>{api.copy(p.code);notice(p.code+' disalin.');},'link'),'ID bukti chat ini. Sama dengan yang ditulis agen di akhir jawabannya. Klik untuk menyalin.'));
+  box.append(head);
   if(p.error)box.append(el('p','note warn',p.error));
   if(!p.at) {
     if(!p.error)box.append(el('p','','Diminta. Hasilnya muncul di sini setelah agen menyelesaikan tugas.'));
@@ -112,7 +114,7 @@ function proofBox(r) {
       try{await api.proofPdf({id:r.key});}
       finally{pdf.disabled=false;pdf.textContent=p.file?'Buka PDF':'Buat PDF';}
     });
-    tools.append(pdf,button('Buka folder','',()=>api.proofFolder({id:r.key})));
+    tools.append(pdf,button('Salin ringkasan','',()=>{api.copy(v.blok);notice('Ringkasan bukti disalin.');}),button('Buka folder','',()=>api.proofFolder({id:r.key})));
     nodes.push(tools,el('p','note','Ditulis oleh agen. Lihat gambarnya untuk memastikan sendiri.'));
     slot.replaceChildren(...nodes);
   };

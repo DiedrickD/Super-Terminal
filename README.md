@@ -2,7 +2,7 @@
 
 Satu jendela untuk semua pekerjaan Codex, Claude Code dan Antigravity CLI di Windows x64: apa yang sedang berjalan, apa yang menunggu kamu, dan apa yang sudah selesai.
 
-## Super Terminal Rust 3.4.5
+## Super Terminal Rust 3.5.0
 
 Panduan bergambar: [docs/Panduan-Super-Terminal.pdf](docs/Panduan-Super-Terminal.pdf). Teknologi dan hasil ukurnya: [docs/Teknologi-Super-Terminal.pdf](docs/Teknologi-Super-Terminal.pdf)
 
@@ -16,6 +16,9 @@ Layar awal menampilkan semua percakapan 45 hari terakhir (maksimal 100 per akun)
 | **Butuh kamu** | Tertahan sampai kamu bertindak: izin, akses Chrome atau repo, login, pertanyaan, error, kuota habis |
 | **Hasil baru** | Agen selesai menjawab dan belum kamu lihat |
 | **Berjalan** | Agen sedang bekerja di sini atau di jendela lain |
+| **Lanjut nanti** | Kamu menundanya, lewat tombol atau dengan bilang "lanjut nanti" / "continue later" ke agen |
+| **Dihentikan** | Agen dihentikan sebelum selesai: Esc, terminal ditutup, atau aplikasi ditutup |
+| **Baru dikerjakan** | Sudah selesai dan sudah kamu buka, sampai 3 jam setelah dibuka |
 | **Belum selesai** | Masih ada sisa pekerjaan |
 | **Selesai** | Tidak ada lagi yang perlu dilakukan |
 
@@ -33,12 +36,27 @@ Setelah beres, klik **Sudah beres, lanjutkan**. Agen diminta mengecek ulang lalu
 
 Mati secara bawaan. Klik **Bukti** di samping folder untuk memintanya di chat baru berikutnya, dengan atau tanpa PDF. Agen menulis hasil yang diharapkan, screenshot, dan benchmark ke `%LOCALAPPDATA%\SuperTerminal\bukti`. Aplikasi memeriksa bentuk laporannya, menampilkannya di detail pekerjaan, dan mencetak PDF lewat Microsoft Edge.
 
+Bukti terkunci ke satu chat, bukan ke proyek. Setiap chat punya ID sendiri, misalnya `BKT-7F3A`, yang tampil di header terminal dan detail pekerjaan dan bisa dicari. Agen diminta menutup jawabannya dengan blok tetap:
+
+```
+BUKTI BKT-7F3A
+1. LULUS | Daftar tersaring
+2. BELUM | Cepat
+Total: 1 lulus, 0 gagal, 1 belum
+Screenshot: 2 | Benchmark: 1
+Laporan: C:\...\bukti\<id>\laporan.json
+```
+
 ### Lanjutkan
 
 Tombol **Lanjutkan** membuka terminal. Kamu bisa memilih akun dan modelnya dulu:
 
 - **Akun yang sama** melanjutkan percakapan aslinya dengan konteks penuh.
 - **Akun atau agen lain** memulai percakapan baru. Agen itu membaca paket singkat (maksimal sekitar 9.700 karakter) berisi tujuan, prompt terakhir, posisi, jawaban terakhir dan keadaan Git, ditambah lokasi transkrip lengkap. Cara ini juga dipakai kalau folder asalnya sudah dihapus. Isi paket terkirim ke penyedia model tujuan.
+
+**Lewat chat:** ketik `lanjut di akun Kerja` atau `lanjut di akun lain` ke agen yang sedang terbuka. Super Terminal langsung membuka terminal akun itu dengan percakapan yang sama. Tanpa nama, dipilih akun dengan sisa kuota terbanyak. Hanya kalimat pendek seperti itu yang dikenali. Di Claude Code prompt ini tidak dikirim ke model. Di Codex dan Antigravity permintaannya dibaca dari transkrip, lalu agen lama dihentikan.
+
+**Lanjut nanti** diingatkan lewat notifikasi Windows tiap 4 jam saat tidak ada blocker, sampai kamu melanjutkannya atau memilih **Hapus pengingat**.
 
 Sepuluh paket terakhir per folder tersimpan di `%LOCALAPPDATA%\SuperTerminal\handoff`.
 
@@ -81,11 +99,19 @@ Semua agen yang dibuka dari aplikasi ini bekerja tanpa meminta izin. Codex memak
 
 Notifikasi Windows muncul setiap kali agen selesai, butuh kamu, atau gagal, berisi prompt terakhir dan hasilnya. Pekerjaan yang selesai di luar aplikasi juga diberitahukan. Terminal yang sedang kamu lihat tidak memunculkannya. Blocker memakai notifikasi peringatan sendiri dan diingatkan lagi tiap 4 jam. Dugaan izin Chrome dan izin folder dibaca dari tulisan di layar terminal, jadi bisa meleset. Antigravity tidak melaporkan status, jadi statusnya bisa terlambat sekitar 30 detik.
 
-### Durasi dan RAM terminal
+### Durasi, RAM, dan SSD terminal
 
-Saat agen bekerja, **Jalan** di panel kiri menunjukkan durasi sejak status berjalan terakhir. Saat agen menunggu atau berhenti bekerja, jam di baris itu kembali menunjukkan umur terminal. Di bagian atas chat, **Terbuka** tetap menghitung sejak tab dibuka. Format waktunya menit dan detik, ditambah jam jika sudah satu jam.
+Saat agen bekerja, **Jalan** di panel kiri menunjukkan durasi sejak status berjalan terakhir. Saat agen selesai, jamnya berhenti di lama kerja terakhir. Saat agen menunggu kamu, jamnya dijeda. Di bagian atas chat, **Dibuka** menunjukkan pukul berapa tab dibuka. Format waktunya menit dan detik, ditambah jam jika sudah satu jam.
 
 Super Terminal membaca RAM privat proses CLI dan proses anak dalam grup Windows milik tab itu sekitar 3, 30, dan 120 detik setelah terminal dibuka. Sesudahnya angka tetap menunjukkan sampel terakhir. Arahkan penunjuk ke **RAM** untuk melihat waktu ukur dan jumlah proses. Klik untuk mengukur lagi. Angka memakai MB dan GB desimal. Memori tampilan bersama seperti WebView2 dan proses konsol terpisah tidak dibagi ke tab. Tanda **—** berarti sampel lengkap belum tersedia.
+
+**SSD** menunjukkan data yang ditulis semua proses di terminal itu sejak dibuka. Windows ikut menghitung data antarproses, jadi angkanya batas atas.
+
+### Penyimpanan
+
+**Penyimpanan** di panel kiri menampilkan sisa SSD, ukuran data Super Terminal per akun, dan cache yang bisa diunduh ulang. **Bersihkan cache** menghapus `.tmp` dan `cache` milik profil Codex tambahan yang sedang tidak dipakai. Login, pengaturan, dan percakapan tidak disentuh, begitu juga folder CLI utama seperti `.codex`.
+
+Satu menit setelah dibuka, aplikasi menghapus sendiri sisa unduhan plugin yang terputus dan cache akun yang sudah dihapus lebih dari sehari. Cek kuota tidak lagi mengunduh katalog plugin.
 
 ### Pintasan
 

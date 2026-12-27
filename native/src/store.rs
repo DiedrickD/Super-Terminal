@@ -1,4 +1,4 @@
-use crate::launcher::Provider;
+use crate::{handoff::Target, launcher::Provider};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -69,6 +69,32 @@ impl Default for Config {
             folder: PathBuf::new(),
             profiles: vec![],
         }
+    }
+}
+
+impl Config {
+    /// Every account by the names shown in the interface.
+    pub fn targets(&self) -> Vec<Target> {
+        let row = |id: &str, provider: Provider, name: &str| Target {
+            id: id.into(),
+            names: [
+                if name == "Utama" {
+                    provider.title()
+                } else {
+                    name
+                },
+                provider.title(),
+                provider.name(),
+            ]
+            .map(String::from)
+            .into(),
+        };
+        let shared = [Provider::Claude, Provider::Antigravity];
+        self.profiles
+            .iter()
+            .map(|p| row(&p.id, p.provider(), &p.name))
+            .chain(shared.map(|p| row(p.builtin(), p, "Utama")))
+            .collect()
     }
 }
 
