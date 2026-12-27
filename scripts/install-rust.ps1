@@ -107,6 +107,11 @@ try {
         throw
     }
     Set-Content -LiteralPath $marker -Value "super-terminal $version" -Encoding ascii
+    # Two earlier versions are enough to go back. One that is still running cannot be deleted and stays.
+    Get-ChildItem -LiteralPath $destination -File -Filter 'previous-*.bak' |
+        Where-Object { $_.Name -match '^previous-[0-9a-f-]{36}\.bak$' } |
+        Sort-Object LastWriteTime -Descending | Select-Object -Skip 2 |
+        Remove-Item -Force -ErrorAction SilentlyContinue
     if ($live) {Write-Output "Versi $version siap saat aplikasi dibuka ulang. Sesi berjalan tetap aktif."}
     $licenses = Join-Path $destination 'licenses'
     New-Item -ItemType Directory -Path $licenses -Force | Out-Null

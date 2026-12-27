@@ -1,7 +1,8 @@
 //! The list of work: one row per conversation, plus the few things a user can correct.
 use crate::{
+    codex,
     digest::{self, Digest},
-    launcher, recap,
+    handoff, launcher, recap,
     sessions::{Session, clip, iso},
     store,
 };
@@ -33,10 +34,28 @@ struct Mark {
     print: String,
     note: String,
 }
+/// What happened to a conversation in this app, as times in milliseconds. 0 means never.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Trace {
+    /// The user opened the finished result.
+    seen: u64,
+    /// The agent was stopped before it finished.
+    stopped: u64,
+    /// The user put the work aside with a button.
+    later: u64,
+    /// Fingerprint of the last prompt at that time. A new prompt means the work went on.
+    prompt: String,
+    /// Conversation state in which a reminder was dismissed.
+    dismissed: String,
+}
+/// How long finished work that was opened stays under "Baru dikerjakan".
+const RECENT: u64 = 3 * 3_600_000;
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Book {
     marks: BTreeMap<String, Mark>,
+    traces: BTreeMap<String, Trace>,
     /// Conversation key to a project name chosen by the user or inherited from a handoff.
     names: BTreeMap<String, String>,
     /// Project name written by the model to the user's own name.
@@ -51,6 +70,8 @@ pub struct Work {
     user: PathBuf,
     book: Book,
     guesses: HashMap<PathBuf, Option<PathBuf>>,
+    /// Last prompts that only asked for another account.
+    requests: HashMap<String, String>,
     pub sessions: Vec<Session>,
     /// Conversations last active before this moment are not reported as blocked.
     pub since: u64,
@@ -65,6 +86,9 @@ pub fn plain(path: &Path) -> String {
 }
 pub fn key(path: &Path) -> String {
     format!("{:x}", Sha256::digest(plain(path).as_bytes()))[..16].into()
+}
+fn print_prompt(s: &Session) -> String {
+    format!("{:x}", Sha256::digest(s.prompt().as_bytes()))[..12].into()
 }
 /// A linked worktree belongs to the same project as its main checkout.
 fn main_checkout(marker: &Path) -> Option<PathBuf> {
@@ -148,6 +172,7 @@ impl Work {
             file,
             user: user.into(),
             guesses: HashMap::new(),
+            requests: HashMap::new(),
             sessions: vec![],
             since: 0,
         }
@@ -156,9 +181,22 @@ impl Work {
         ensure!(!self.broken, "work.json rusak. Berkas asli tetap disimpan.");
         store::write_file(&self.file, &self.book).context("Perubahan tidak bisa disimpan.")
     }
-    pub fn update(&mut self, sessions: Vec<Session>) {
+    pub fn update(&mut self, mut sessions: Vec<Session>) {
         self.guesses.clear();
+        self.requests.clear();
+        // "lanjut di akun X" is meant for this app. The work itself is described by the prompt before it.
+        for s in &mut sessions {
+            while s.prompts.len() > 1 && handoff::account(s.prompt()).is_some() {
+                let last = s.prompts.pop().unwrap_or_default();
+                self.requests.entry(s.key()).or_insert(last);
+            }
+        }
         self.sessions = sessions;
+    }
+    /// The latest prompt exactly as typed, including requests to this app.
+    pub fn typed(&self, s: &Session) -> String {
+        let request = self.requests.get(&s.key()).cloned();
+        request.unwrap_or_else(|| s.prompt().into())
     }
     /// Conversations started in the user folder belong where they mostly worked.
     fn votes(&mut self, s: &Session) -> BTreeMap<PathBuf, u32> {
@@ -299,7 +337,9 @@ impl Work {
                 if let Some(m) = mark {
                     status = m.status.clone();
                 }
+                let trace = self.trace(s);
                 json!({"key":key,"provider":s.provider.name(),"account":s.account,
+                    "seen":trace.seen,"stopped":trace.stopped,"later":trace.later,
                     "title":self.title(s,digest),"project":self.project(s,digest),
                     "status":status,"now":now,"next":next,"fresh":fresh,"ask":if mark.is_some() { "" } else { ask },
                     "blocker":if mark.is_some() { "" } else { &blocker },
@@ -310,6 +350,92 @@ impl Work {
             .collect();
         json!({"rows":rows,"folders":self.folders(),"left":digest.left,
             "writing":digest.busy.is_some(),"error":digest.error})
+    }
+    /// Only what still holds: an answer after the stop, or a new prompt, makes it history.
+    fn trace(&self, s: &Session) -> Trace {
+        let mut t = self.book.traces.get(&s.key()).cloned().unwrap_or_default();
+        if codex::now().saturating_sub(t.seen) >= RECENT {
+            t.seen = 0;
+        }
+        if s.answered && s.at > t.stopped + 5000 {
+            t.stopped = 0;
+        }
+        if t.prompt != print_prompt(s) {
+            t.later = 0;
+        }
+        if t.later == 0 && handoff::later(s.prompt()) && t.dismissed != digest::print(s) {
+            t.later = s.at;
+        }
+        let done = |m: &Mark| m.status == "done" && m.print == digest::print(s);
+        if self.book.marks.get(&s.key()).is_some_and(done) {
+            (t.stopped, t.later) = (0, 0);
+        }
+        t
+    }
+    fn change(&mut self, key: &str, edit: impl FnOnce(&mut Trace)) -> Result<()> {
+        let old = self.book.traces.get(key).cloned().unwrap_or_default();
+        let mut next = old.clone();
+        edit(&mut next);
+        if next == old {
+            return Ok(());
+        }
+        self.book.traces.insert(key.into(), next);
+        // Old traces say nothing any more once their conversation left the list.
+        let known: HashSet<_> = self.sessions.iter().map(Session::key).collect();
+        let limit = codex::now().saturating_sub(45 * 86_400_000);
+        self.book
+            .traces
+            .retain(|k, t| known.contains(k) || t.seen.max(t.stopped).max(t.later) > limit);
+        self.save()
+    }
+    /// The user looked at a result. Opening old work again does not make it recent.
+    pub fn seen(&mut self, key: &str, fresh: bool) -> Result<()> {
+        let (s, now) = (self.session(key)?, codex::now());
+        if !fresh && (!s.answered || now.saturating_sub(s.at) >= RECENT) {
+            return Ok(());
+        }
+        self.change(key, |t| t.seen = now)
+    }
+    pub fn stopped(&mut self, key: &str) {
+        let _ = self.change(key, |t| t.stopped = codex::now());
+    }
+    pub fn later(&mut self, key: &str, on: bool) -> Result<()> {
+        let s = self.session(key)?;
+        let print = digest::print(&s);
+        if on {
+            // Finished work that is postponed is no longer finished.
+            self.book.marks.remove(key);
+        }
+        self.change(key, |t| {
+            t.prompt = print_prompt(&s);
+            (t.later, t.dismissed) = match on {
+                true => (codex::now(), String::new()),
+                false => (0, print),
+            }
+        })
+    }
+    /// The turn ended by itself after all, for example when Esc only closed a menu.
+    pub fn finished(&mut self, key: &str) {
+        if self.book.traces.contains_key(key) {
+            let _ = self.change(key, |t| t.stopped = 0);
+        }
+    }
+    /// The agent works on it again.
+    pub fn resumed(&mut self, key: &str) {
+        if self.book.traces.contains_key(key) {
+            let _ = self.change(key, |t| (t.stopped, t.later) = (0, 0));
+        }
+    }
+    /// Titles of work the user wanted to continue, oldest first.
+    pub fn waiting(&self, digest: &Digest) -> Vec<String> {
+        let mut rows: Vec<_> = self
+            .sessions
+            .iter()
+            .map(|s| (self.trace(s).later, s))
+            .filter(|(at, _)| *at > 0)
+            .collect();
+        rows.sort_by_key(|r| r.0);
+        rows.iter().map(|(_, s)| self.title(s, digest)).collect()
     }
     /// Work that cannot continue, most important first, with its project and blocker.
     pub fn blocked(&self, digest: &Digest) -> Vec<(String, String)> {
@@ -786,6 +912,65 @@ mod tests {
         w.inherit("claude:baru", "Toko Maju");
         w.touch(&user);
         assert_eq!(w.folders(), [user]);
+    }
+
+    #[test]
+    fn stopped_seen_and_postponed_work_is_marked_until_it_moves_on() {
+        let d = Scratch::new();
+        let g = Digest::load(&d.0);
+        let now = codex::now();
+        let mut a = session("a", &d.0, now - 60_000);
+        let old = session("b", &d.0, now - 2 * RECENT);
+        let mut w = Work::load(&d.0, &d.0);
+        w.update(vec![a.clone(), old.clone()]);
+        w.seen("claude:a", false).unwrap();
+        w.seen("claude:b", false).unwrap();
+        w.later("claude:b", true).unwrap();
+        // Everything survives a restart.
+        let mut w = Work::load(&d.0, &d.0);
+        w.update(vec![a.clone(), old.clone()]);
+        assert!(w.trace(&a).seen > 0 && w.trace(&old).seen == 0);
+        assert_eq!(w.waiting(&g).len(), 1);
+        w.seen("claude:b", true).unwrap();
+        assert!(w.trace(&old).seen > 0);
+        w.later("claude:b", false).unwrap();
+        assert!(w.waiting(&g).is_empty());
+        a.answered = false;
+        w.update(vec![a.clone()]);
+        w.stopped("claude:a");
+        assert!(w.state(&g)["rows"][0]["stopped"].as_u64().unwrap() > 0);
+        a.answered = true;
+        a.at = codex::now() + 60_000;
+        assert_eq!(w.trace(&a).stopped, 0);
+        // Telling the agent is enough, and the reminder can be dismissed.
+        a.prompts.push("oke lanjut nanti ya".into());
+        w.update(vec![a.clone()]);
+        assert_eq!(w.waiting(&g).len(), 1);
+        w.later("claude:a", false).unwrap();
+        assert!(w.waiting(&g).is_empty());
+        w.later("claude:a", true).unwrap();
+        w.resumed("claude:a");
+        a.prompts.push("kerjakan sekarang".into());
+        assert_eq!(w.trace(&a).later, 0);
+        w.update(vec![a.clone()]);
+        w.later("claude:a", true).unwrap();
+        w.mark("claude:a", "done", "").unwrap();
+        assert!(w.waiting(&g).is_empty());
+        w.later("claude:a", true).unwrap();
+        assert_eq!(w.waiting(&g).len(), 1);
+        // Continued in another window, where no terminal reports it.
+        a.prompts.push("lanjutkan bagian ekspor".into());
+        w.update(vec![a.clone()]);
+        assert!(w.waiting(&g).is_empty());
+        w.stopped("claude:a");
+        w.finished("claude:a");
+        assert_eq!(w.trace(&a).stopped, 0);
+        // A request to this app is not the user's last task.
+        a.prompts.push("lanjut di akun Kerja".into());
+        w.update(vec![a.clone()]);
+        let s = w.session("claude:a").unwrap();
+        assert_eq!(s.prompt(), "lanjutkan bagian ekspor");
+        assert_eq!(w.typed(&s), "lanjut di akun Kerja");
     }
 
     #[test]

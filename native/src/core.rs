@@ -3,13 +3,14 @@ use crate::{
     codex::{self, Cancel},
     desktop::Sink,
     digest::{self, Digest},
-    journal,
+    handoff, journal,
     launcher::{Action, Agent, Kind, Provider},
     projects::{self, Work},
     proof::{self, Proof},
     pty,
     sessions::{self, Session},
     signals::Signals,
+    storage,
     store::{self, Profile, Store},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -97,6 +98,9 @@ pub struct Engine {
     /// Source conversation, new terminal and note, until the new agent answers.
     handoffs: Vec<(String, String, String)>,
     reminder: Instant,
+    /// Last prompt seen in each terminal, so a request to change accounts is followed once.
+    /// True when a new turn began, because the same request can be typed again.
+    asked: HashMap<String, (String, bool)>,
     /// Codex tools for an account and folder, valid while the stamp matches.
     tools: HashMap<(String, PathBuf), (u64, Vec<codex::LocalTool>)>,
     warming: bool,
@@ -228,6 +232,7 @@ impl Engine {
             told: HashSet::new(),
             handoffs: vec![],
             reminder: Instant::now() + Duration::from_secs(300),
+            asked: HashMap::new(),
             tools: HashMap::new(),
             warming: false,
             digest: Digest::load(&store.base),
@@ -263,6 +268,14 @@ impl Engine {
             connected: false,
         };
         app.refresh_all();
+        if !smoke {
+            let (base, known) = (app.store.base.clone(), app.known_accounts());
+            thread::spawn(move || {
+                // Starting the app comes first.
+                thread::sleep(Duration::from_secs(60));
+                storage::tidy(&base, &known);
+            });
+        }
         loop {
             let deadline = app.dirty.unwrap_or(app.auto_check).min(app.auto_check);
             let deadline = app.signals.deadline(deadline);
@@ -284,6 +297,10 @@ impl Engine {
                     continue;
                 }
                 app.follow(&id, &signal.session);
+                if signal.state == "handoff" {
+                    app.hand_over(&id, &signal.why);
+                    continue;
+                }
                 app.activity(&id, &signal.state, &signal.why, true);
             }
             app.write_recaps();
@@ -311,9 +328,101 @@ impl Engine {
         if let Some(c) = &app.digest.busy {
             c.stop()
         }
-        app.tabs.clear();
+        for tab in std::mem::take(&mut app.tabs).into_values() {
+            app.interrupted(&tab);
+        }
         if app.dirty.is_some() {
             app.flush();
+        }
+    }
+    fn known_accounts(&self) -> HashSet<String> {
+        let list = self.store.config.profiles.iter();
+        list.map(|p| p.id.clone()).collect()
+    }
+    /// A terminal that ended in the middle of its work.
+    fn interrupted(&mut self, tab: &pty::Tab) {
+        // Antigravity reports nothing, so its transcript has to tell.
+        let silent = |key: &str| {
+            let s = self.work.session(key).ok();
+            tab.kind.provider() == Provider::Antigravity
+                && s.is_some_and(|s| !s.answered && s.at >= tab.started)
+        };
+        if let Some(key) = &tab.session
+            && (matches!(tab.state.as_str(), "running" | "waiting") || silent(key))
+        {
+            self.work.stopped(key);
+        }
+    }
+    /// Continue a terminal's conversation with the account the user named in its prompt.
+    fn hand_over(&self, id: &str, name: &str) -> bool {
+        let Some(tab) = self.tabs.get(id) else {
+            return false;
+        };
+        let targets = self.store.config.targets();
+        let mut found = handoff::find(name, &targets);
+        found.retain(|a| *a != tab.profile);
+        if found.is_empty() {
+            self.notice("Percakapan ini sudah memakai akun itu.");
+            return false;
+        }
+        found.retain(|a| self.news.get(*a).is_some_and(|v| v["status"] == "ready"));
+        // Most remaining allowance first. An unknown allowance ranks just above an empty one.
+        let left = |a: &&str| {
+            let mut info = self.news[*a].clone();
+            if self.store.provider(a).ok() == Some(Provider::Claude) {
+                info["limits"] = self.known_quota(a, &info);
+            }
+            let l = &info["limits"];
+            let part = |n: &str| l[n]["remaining"].as_f64().unwrap_or(5.0);
+            match l["blocked"] == true {
+                true => 0,
+                false => 1 + part("five").min(part("week")) as u32,
+            }
+        };
+        let Some(account) = found.into_iter().max_by_key(left) else {
+            self.notice("Akun itu belum masuk. Klik + di samping Akun untuk masuk.");
+            return false;
+        };
+        self.sink
+            .event("handoff", json!({"id":id,"account":account}))
+    }
+    /// Claude reports prompts through its hook. For the others the transcript has them.
+    fn read_requests(&mut self) {
+        self.asked.retain(|id, _| self.tabs.contains_key(id));
+        let mut moves = Vec::new();
+        for (id, tab) in &self.tabs {
+            if tab.kind.provider() == Provider::Claude {
+                continue;
+            }
+            let Some(s) = tab.session.as_ref().and_then(|k| self.work.session(k).ok()) else {
+                continue;
+            };
+            let now = self.work.typed(&s);
+            // The first look only shows what was there before this terminal.
+            let old = self.asked.get(id).cloned();
+            let new = old
+                .as_ref()
+                .is_some_and(|(text, turn)| *text != now || *turn && !s.answered);
+            if old.is_none() || new {
+                self.asked.insert(id.clone(), (now.clone(), false));
+            }
+            if new
+                && let Some(name) = handoff::account(&now)
+                && !handoff::find(&name, &self.store.config.targets()).is_empty()
+            {
+                let silent = tab.kind.provider() == Provider::Antigravity;
+                let busy = tab.state == "running" || silent && !s.answered;
+                moves.push((id.clone(), name, busy));
+            }
+        }
+        for (id, name, busy) in moves {
+            // The old agent stops only when another one really takes over.
+            if self.hand_over(&id, &name)
+                && busy
+                && let Some(tab) = self.tabs.get(&id)
+            {
+                tab.input("\x1b".into());
+            }
         }
     }
     fn changed(&mut self) {
@@ -728,6 +837,7 @@ impl Engine {
         self.publish_work();
         self.remind();
         self.settle_handoffs();
+        self.read_requests();
         // After an early scan the alerts wait for the one that has the answer.
         if !again {
             for (id, state) in std::mem::take(&mut self.alerts) {
@@ -829,6 +939,10 @@ impl Engine {
             if let Some(key) = &tab.session {
                 self.proof.link(id, key);
             }
+        }
+        // Agents that choose their own conversation ID name their evidence in the answer.
+        for s in &self.work.sessions {
+            self.proof.claim(&s.key(), &s.answer);
         }
         self.proof.close(|id| self.tabs.contains_key(id));
         self.publish_proof();
@@ -951,7 +1065,8 @@ impl Engine {
             return;
         }
         let worked = tab.busy_since > 0;
-        tab.state = state.into();
+        let old = std::mem::replace(&mut tab.state, state.into());
+        let key = tab.session.clone();
         match state {
             "running" => {
                 if tab.busy_since == 0 {
@@ -966,6 +1081,23 @@ impl Engine {
                 }
             }
             _ => (),
+        }
+        let busy = matches!(old.as_str(), "running" | "waiting");
+        if state == "running"
+            && !busy
+            && let Some(asked) = self.asked.get_mut(id)
+        {
+            asked.1 = true;
+        }
+        if let Some(key) = key {
+            match state {
+                "running" if !busy => self.work.resumed(&key),
+                // Agents go back to ready without an answer only when they are interrupted.
+                "ready" if busy => self.work.stopped(&key),
+                "done" => self.work.finished(&key),
+                _ => (),
+            }
+            self.publish_work();
         }
         self.soon();
         self.publish();
@@ -1077,7 +1209,7 @@ impl Engine {
         };
         self.sink.notify(&title, blocker, &action, true);
     }
-    /// Blocked work is easy to forget, so it is repeated every four hours.
+    /// Blocked and postponed work is easy to forget, so it is repeated every four hours.
     fn remind(&mut self) {
         if Instant::now() < self.reminder || !self.store.config.alerts || self.smoke {
             return;
@@ -1095,6 +1227,14 @@ impl Engine {
                 &line(first),
                 &rows.get(1).map(line).unwrap_or_default(),
                 true,
+            );
+        } else if let [first, rest @ ..] = self.work.waiting(&self.digest).as_slice() {
+            self.target = None;
+            self.sink.notify(
+                &format!("{} pekerjaan mau kamu lanjutkan", rest.len() + 1),
+                first,
+                rest.first().map_or("", String::as_str),
+                false,
             );
         }
         self.reminder = Instant::now() + Duration::from_secs(4 * 3600);
@@ -1355,14 +1495,18 @@ impl Engine {
         for key in pending {
             self.cancel_open(&key);
         }
-        self.tabs.retain(|tab_id, t| {
-            if t.profile != id {
-                return true;
+        let ending: Vec<_> = self
+            .tabs
+            .iter()
+            .filter(|(_, t)| t.profile == id)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in ending {
+            if let Some(tab) = self.tabs.remove(&key) {
+                self.interrupted(&tab);
+                self.sink.event("exit", json!({"id":key,"exitCode":null}));
             }
-            self.sink
-                .event("exit", json!({"id":tab_id,"exitCode":null}));
-            false
-        });
+        }
         self.queue.retain(|x| x != &id);
         self.removing.insert(id.clone(), reply);
         if keep {
@@ -1411,6 +1555,11 @@ impl Engine {
         };
         let keep = self.keep.remove(&id);
         let result = result.and_then(|()| {
+            self.fresh.remove(&id);
+            self.recheck.remove(&id);
+            if self.quota.remove(&id).is_some() {
+                let _ = store::write_file(&self.store.base.join("claude-quota.json"), &self.quota);
+            }
             if keep {
                 self.news.insert(id.clone(), json!({"status":"signedOut"}));
                 self.attempts.insert(id.clone(), Instant::now());
@@ -1425,7 +1574,6 @@ impl Engine {
                 next.claude = Provider::Claude.builtin().into()
             }
             self.store.commit(next)?;
-            self.fresh.remove(&id);
             self.news.remove(&id);
             self.attempts.remove(&id);
             Ok(Value::Null)
@@ -1502,7 +1650,7 @@ impl Engine {
         let status = self.news.get(&account).and_then(|v| v["status"].as_str());
         ensure!(
             !kind.is_codex() || !matches!(status, Some("signedOut" | "other")),
-            "Akun ini belum masuk. Masuk lagi lewat daftar akun belum masuk di panel kiri."
+            "Akun ini belum masuk. Klik + di samping Akun lalu pilih profil ini."
         );
         ensure!(
             !kind.is_login() || self.running(&account) == 0,
@@ -1766,6 +1914,39 @@ impl Engine {
                 self.work.mark(&field(d, "id")?, &field(d, "status")?, "")?;
                 self.publish_work();
             }
+            "seen" => {
+                self.work.seen(&field(d, "id")?, d["fresh"] == true)?;
+                self.publish_work();
+            }
+            "later" => {
+                self.work.later(&field(d, "id")?, d["on"] == true)?;
+                self.publish_work();
+            }
+            "storage" => {
+                let (base, known) = (self.store.base.clone(), self.known_accounts());
+                let clean = d["clean"] == true;
+                let mut busy: HashSet<_> = self.tabs.values().map(|t| t.profile.clone()).collect();
+                busy.extend(self.opening.values().map(|o| o.account.clone()));
+                busy.extend(self.refreshing.keys().chain(self.removing.keys()).cloned());
+                busy.extend(self.login.iter().map(|l| l.id.clone()));
+                if self.digest.busy.is_some() {
+                    busy.extend(self.store.config.writer.clone());
+                }
+                let (tx, reply) = (self.tx.clone(), c.id);
+                thread::spawn(move || {
+                    let result = match clean {
+                        true => storage::clean(&base, &known, &busy).map(Some),
+                        false => Ok(None),
+                    };
+                    let result = result.map(|freed| {
+                        let mut info = storage::measure(&base, &known);
+                        info["freed"] = json!(freed);
+                        info
+                    });
+                    let _ = tx.send(Event::Answer(reply, result));
+                });
+                return Ok(None);
+            }
             "rename" => {
                 let (id, name) = (field(d, "id")?, field(d, "name")?);
                 self.work
@@ -1911,6 +2092,17 @@ impl Engine {
                 );
                 return Ok(Some(json!(crate::desktop::clipboard_text()?)));
             }
+            "terminalMemory" => {
+                let id = field(d, "id")?;
+                let Some(tab) = self.tabs.get(&id) else {
+                    return Ok(Some(Value::Null));
+                };
+                let (ram, disk) = (tab.memory(), tab.traffic());
+                return Ok(Some(
+                    json!({"bytes":ram.map(|r| r.0),"processes":ram.map(|r| r.1),
+                    "read":disk.map(|d| d.0),"written":disk.map(|d| d.1),"at":codex::now()}),
+                ));
+            }
             "input" | "resize" | "ack" => {
                 let id = field(d, "id")?;
                 if let Some(t) = self.tabs.get(&id) {
@@ -1927,6 +2119,7 @@ impl Engine {
                 let id = id_of(d)?;
                 self.cancel_open(&id);
                 if let Some(tab) = self.tabs.remove(&id) {
+                    self.interrupted(&tab);
                     if tab.kind.is_login() {
                         self.check_login(tab.profile);
                         self.pump();
@@ -1962,6 +2155,7 @@ impl Engine {
             }
             Event::Exited(id, code) => {
                 if let Some(tab) = self.tabs.remove(&id) {
+                    self.interrupted(&tab);
                     self.sink.event("exit", json!({"id":id,"exitCode":code}));
                     if tab.kind.is_codex() || tab.kind.is_login() || tab.kind == Kind::Shell {
                         self.check_login(tab.profile);

@@ -14,6 +14,7 @@ fn fixture() -> (Scratch, Engine) {
         told: HashSet::new(),
         handoffs: vec![],
         reminder: Instant::now(),
+        asked: HashMap::new(),
         tools: HashMap::new(),
         warming: false,
         digest: Digest::load(&store.base),
@@ -216,6 +217,30 @@ fn signing_out_keeps_builtin_and_extra_profiles() {
         assert!(app.removing.is_empty() && app.keep.is_empty());
     }
     assert!(app.store.index(&extra).is_ok());
+}
+#[test]
+fn logout_clears_only_the_target_session_and_cached_quota() {
+    let (_dir, mut app) = fixture();
+    let id = String::from("claude");
+    app.fresh.insert(id.clone());
+    app.recheck.insert(id.clone());
+    app.news.insert(
+        id.clone(),
+        json!({"status":"ready","email":"old@example.invalid"}),
+    );
+    app.keep_quota(id.clone(), json!("old@example.invalid"), json!({}));
+    app.keep_quota("other".into(), json!("other@example.invalid"), json!({}));
+    app.removing.insert(id.clone(), 1);
+    app.keep.insert(id.clone());
+    app.finish_logout(id.clone(), Ok(()));
+    assert_eq!(app.news[&id], json!({"status":"signedOut"}));
+    assert!(!app.fresh.contains(&id) && !app.recheck.contains(&id));
+    assert!(!app.quota.contains_key(&id) && app.quota.contains_key("other"));
+    let saved = fs::read(app.store.base.join("claude-quota.json")).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&saved).unwrap(),
+        json!(app.quota)
+    );
 }
 #[test]
 fn failed_logout_keeps_the_profile_and_its_history() {

@@ -144,7 +144,8 @@ function field(parent,id,caption,value,type='text') {
 function mark(kind) {
   const node=el('span','mark '+kind);
   node.setAttribute('aria-hidden','true');
-  if(kind==='done'||kind==='chat')node.append(svg(kind==='done'?'check':'minus'));
+  const icon={done:'check',recent:'check',later:'clock-3',chat:'minus'}[kind];
+  if(icon)node.append(svg(icon));
   return node;
 }
 function two(title,...sub) {

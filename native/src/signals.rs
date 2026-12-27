@@ -1,6 +1,7 @@
 //! Working, waiting and finished events from Claude Code's per-tab hooks.
 //! Only the state and the reason for a request are written, never prompts or answers.
 use crate::{
+    handoff,
     launcher::{Action, Agent, Kind, quote},
     pty, store,
 };
@@ -234,22 +235,37 @@ fn status(v: &Value) -> Option<&'static str> {
         _ => None,
     }
 }
+/// The account a prompt asks to continue with, when it names one that exists.
+fn moved(v: &Value, base: &Path) -> Option<String> {
+    if v["hook_event_name"] != "UserPromptSubmit" || v.get("agent_id").is_some_and(|a| !a.is_null())
+    {
+        return None;
+    }
+    let name = handoff::account(v["prompt"].as_str()?)?;
+    let config = fs::read(base.join("profiles-v3.json")).ok()?;
+    let config: store::Config = serde_json::from_slice(&config).ok()?;
+    (!handoff::find(&name, &config.targets()).is_empty()).then_some(name)
+}
 pub fn receive() -> Result<()> {
     let token = env::args().nth(2).context("Missing id")?;
     ensure!(store::valid_id(&token), "Invalid id");
-    let dir = PathBuf::from(env::var_os("LOCALAPPDATA").context("No appdata")?)
-        .join(r"SuperTerminal\signals")
-        .join(token);
+    let base = PathBuf::from(env::var_os("LOCALAPPDATA").context("No appdata")?);
+    let base = base.join("SuperTerminal");
+    let dir = base.join("signals").join(token);
     ensure!(fs::symlink_metadata(&dir)?.is_dir(), "Unknown tab");
     let data = serde_json::from_reader(std::io::stdin().take(4 << 20))?;
-    let state = status(&data);
+    let account = moved(&data, &base);
+    let state = match account {
+        Some(_) => Some("handoff"),
+        None => status(&data),
+    };
     let limits = limits(&data).filter(|_| state.is_none());
     if state.is_some() || limits.is_some() {
         let session = data["session_id"].as_str().unwrap_or_default();
         let signal = Signal {
             state: state.unwrap_or_default().into(),
             limits: limits.unwrap_or_default(),
-            why: reason(&data),
+            why: account.clone().unwrap_or_else(|| reason(&data)),
             session: Some(session)
                 .filter(|s| store::valid_id(s))
                 .unwrap_or_default()
@@ -257,6 +273,12 @@ pub fn receive() -> Result<()> {
         };
         let name = format!("{}-{}.state", crate::codex::now(), Uuid::new_v4());
         store::write_file(&dir.join(name), &signal)?;
+    }
+    if account.is_some() {
+        // The app opens the other account. This one must not start on the request as well.
+        let answer =
+            json!({"decision":"block","reason":"Dilanjutkan di akun lain oleh Super Terminal."});
+        println!("{answer}");
     }
     Ok(())
 }
@@ -303,6 +325,18 @@ mod tests {
         };
         assert_eq!(tasks("subagent"), Some("running"));
         assert_eq!(tasks("shell"), Some("done"));
+        let d = Scratch::new();
+        store::write_file(&d.0.join("profiles-v3.json"), &store::Config::default()).unwrap();
+        let ask = |text: &str| {
+            moved(
+                &json!({"hook_event_name":"UserPromptSubmit","prompt":text}),
+                &d.0,
+            )
+        };
+        assert_eq!(ask("lanjut di akun Claude").as_deref(), Some("claude"));
+        assert_eq!(ask("lanjut di akun lain").as_deref(), Some(""));
+        assert_eq!(ask("lanjut di akun entah"), None);
+        assert_eq!(ask("perbaiki akun claude"), None);
         let quota =
             json!({"rate_limits":{"five_hour":{"used_percentage":23.5,"resets_at":1738425600}}});
         let read = limits(&quota).unwrap();

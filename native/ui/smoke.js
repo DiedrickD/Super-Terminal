@@ -1,5 +1,6 @@
 'use strict';
 window.runSmokeTest=async testAgents=>{
+  const hours=3600000;
   const delay=ms=>new Promise(ok=>setTimeout(ok,ms));
   const report={pass:false};
   let step='initialize';
@@ -27,8 +28,23 @@ window.runSmokeTest=async testAgents=>{
 
     await until('first scan',()=>loaded);
     await until('black hole '+($('.space').dataset.error??''),()=>$('.space').dataset.ready,8000);
-    // Signed-out accounts stay out of every list, so the lists are tested with working ones.
-    must($('#accounts .none')&&!$('.acct')&&$('#signed-out').textContent==='4 akun belum masuk','signed-out accounts are listed');
+    must($('#accounts .none')&&!$('.acct')&&!$('#signed-out'),'empty account list');
+    step='two signed-out built-ins';
+    const mixed=original.accounts.map(p=>({...p,status:['default','antigravity'].includes(p.id)?'signedOut':'ready'}));
+    onState({...original,accounts:mixed});
+    must(document.querySelectorAll('.acct').length===2&&!$('#side').textContent.includes('akun belum masuk'),'no signed-out counter');
+    $('#add').click();
+    await delay(5);
+    must(pop.children.length===3&&!pop.querySelector('.danger'),'shared profiles cannot be deleted');
+    await pressText(pop,'Masuk ke Antigravity');
+    must(dialogKey==='login'&&$('.method input').value==='antigravity-login','reuse Antigravity');
+    dialog.close();
+    onState({...original,accounts:mixed.map(p=>p.id==='default'?{...p,reason:'reauth'}:p)});
+    $('#add').click();
+    await delay(5);
+    await pressText(pop,'Keluar dari Codex');
+    must(dialogKey==='remove'&&$('#heading').textContent==='Keluar dari Codex?','expired session logout');
+    dialog.close();
     onState({...original,accounts:original.accounts.map(p=>({...p,status:'ready'}))});
     step='work list';
     const row=(id,status,more={})=>({key:'claude:'+id,provider:'claude',account:'claude',title:'Judul '+id,project:'Toko',status,
@@ -64,6 +80,27 @@ window.runSmokeTest=async testAgents=>{
     $('#search').value='sapaan UNIK';$('#search').oninput({target:$('#search')});
     must(headings()==='Obrolan','search');
     $('#search').value='';$('#search').oninput({target:$('#search')});
+
+    step='recent, stopped and postponed work';
+    Object.assign(rowOf('claude:c'),{seen:Date.now()});
+    Object.assign(rowOf('claude:b'),{later:Date.now()});
+    Object.assign(rowOf('claude:z0'),{stopped:Date.now()});
+    drawWork();
+    must(headings()==='Butuh kamu,Berjalan,Lanjut nanti,Dihentikan,Baru dikerjakan,Belum selesai','identifiers '+headings());
+    must($('.row.recent .level').textContent.startsWith('dibuka')&&$('.row.recent').dataset.key==='claude:c','recent work');
+    pick('claude:b');
+    must($('#detail .tools').textContent.includes('Hapus pengingat'),'reminder can be dismissed');
+    pick('');
+    rowOf('claude:c').seen=Date.now()-3*hours-1;
+    rowOf('claude:b').later=rowOf('claude:z0').stopped=0;
+    drawWork();
+    must(headings()==='Butuh kamu,Berjalan,Belum selesai,Selesai','recent work expires');
+    step='storage';
+    const usage=await readStorage();
+    must(usage.total>0&&usage.free>0&&$('#storage small').textContent.includes('sisa'),'disk usage');
+    await showStorage();
+    must(dialogKey==='storage'&&$('#body .usage'),'storage dialog');
+    dialog.close();
 
     step='details';
     pick('claude:b');
@@ -162,6 +199,12 @@ window.runSmokeTest=async testAgents=>{
     await openShell();
     const t=selected();
     must(window.Terminal&&t?.ready,'runtime load');
+    const screenSize=()=>{
+      const rect=t.node.querySelector('.xterm-screen').getBoundingClientRect();
+      return [t.term.cols,t.term.rows,rect.width,rect.height].join('/');
+    };
+    const initialSize=screenSize();
+    must(t.gpu||t.noGpu||!window.WebglAddon,'renderer chosen on open');
     function has(needle){
       const b=t.term.buffer.active;
       for(let n=0;n<b.length;n++)if(b.getLine(n)?.translateToString(true).includes(needle))return true;
@@ -169,18 +212,38 @@ window.runSmokeTest=async testAgents=>{
     }
     await until('shell ready',()=>has('PS ')&&account('default').running===1&&$('.term.on'),8000);
     report.shellMs=Math.round(performance.now()-start);
+    step='terminal memory';
+    must(t.samples.length===3&&durationText(3723000)==='1:02:03'&&ramSize(1250000000)==='1,25 GB','sample schedule and formatting');
+    const previousSample=t.memory;
+    $('#term-bar .ram').click();
+    await until('private RAM available',()=>t.memory!==previousSample&&t.memory?.bytes>0&&t.memory.processes>=1);
+    must($('.term.on .side-ram').textContent===ramSize(t.memory.bytes)&&$('#term-bar .age').textContent.includes('Dibuka')&&$('#term-bar .ssd').textContent===('SSD '+ramSize(t.memory.written)),'usage labels');
+    report.terminalMemory=true;
     step='roundtrip';
     const io=performance.now();
     t.term.input("Write-Output ('RUST'+'PTY731')\r",true);
     await until('verify shell output',()=>has('RUSTPTY731'));
     report.echoMs=Math.round(performance.now()-io);
 
+    // Read both keys through ConPTY without submitting anything to a model.
+    t.kind='agent';
+    t.term.input("Write-Output ('KEY'+'READY'); $a=[Console]::ReadKey($true); $b=[Console]::ReadKey($true); 'KEYS='+[int]$a.KeyChar+','+[int]$b.KeyChar+','+$a.Modifiers+','+$a.Key\r",true);
+    await until('keyboard ready',()=>has('KEYREADY'));
+    for(const shiftKey of [true,false]) {
+      for(const type of ['keydown','keyup']) {
+        t.term.textarea.dispatchEvent(new KeyboardEvent(type,{key:'Enter',keyCode:13,shiftKey,bubbles:true,cancelable:true}));
+      }
+    }
+    await until('Shift+Enter produces Ctrl+J followed by plain Enter',()=>has('KEYS=10,13,Control,J'));
+    report.shiftEnter=true;
+
     // Send the same signals as Codex through real ConPTY, without a model call.
-    t.kind='codex';
     const signal=status=>t.term.input("[Console]::Write([string][char]27+']7501;state="+status+":app=codex'+[char]7)\r",true);
     const header=$('.term.on');
     signal('working');
     await until('turn started',()=>$('.term.run .mark.run')&&$('#term-bar .mark.run'));
+    const turnStart=t.runAt;
+    must(turnStart&&t.turnClock&&turnStart>=t.started,'turn starts independently of tab');
     must(header===$('.term.on'),'status replaced the row');
     step='switch views';
     const times=[];
@@ -192,8 +255,23 @@ window.runSmokeTest=async testAgents=>{
     times.sort((a,b)=>a-b);
     report.switchMedianMs=Number(((times[9]+times[10])/2).toFixed(2));
     must(selected()===t&&has('RUSTPTY731'),'tab lost');
+    step='terminal size after restoring chat';
+    showHome();
+    dropGpu();
+    showTab(t);
+    must(screenSize()===initialSize,'grid shifted on restore');
+    await delay(450);
+    must(screenSize()===initialSize,'terminal changed size after first paint');
+    must(turnStart===t.runAt&&t.turnClock.textContent===t.timer.textContent,'clock survives switching');
+    report.stableGrid=true;
     signal('done');
     await until('turn completed',()=>$('.term.on')?.textContent.toLowerCase().includes('selesai menjawab'));
+    must(!t.runAt&&!t.turnClock&&!clockTimer,'turn clock stopped');
+    const frozen=$('.term.on time').textContent;
+    must(frozen===durationText(t.ran),'final time is shown');
+    await delay(1300);
+    drawWork();
+    must($('.term.on time').textContent===frozen,'clock keeps moving after the turn');
     signal('blocked');
     await until('waiting',()=>$('.term.need')?.textContent.includes('jawabanmu'));
     signal('error');
@@ -207,6 +285,7 @@ window.runSmokeTest=async testAgents=>{
     dialog.close();
     t.term.input("exit\r",true);
     await until('natural exit',()=>t.exited&&!account('default').running&&$('.term')?.textContent.includes('Sudah berhenti'));
+    must(!t.samples&&!clockTimer&&!$('#term-bar .ram'),'usage stops with terminal');
     dispose(t);
     must(!$('.term')&&!$('#no-terminals').hidden&&view==='home','closed terminal remains');
 
@@ -217,7 +296,10 @@ window.runSmokeTest=async testAgents=>{
     }
     // Smoke mode starts the login flow without launching a browser.
     step='sign in to an existing account';
-    login(account(other));
+    $('#add').click();
+    await delay(5);
+    must(pop.querySelectorAll('.danger').length===1,'only the extra profile can be deleted');
+    await pressText(pop,'Masuk ke Uji kedua · Codex');
     $('#buttons [type=submit]').click();
     await until('existing account login',()=>state.login?.id===other&&dialogKey==='waiting');
     must(!state.login.draft&&codex().length===2,'duplicate account');

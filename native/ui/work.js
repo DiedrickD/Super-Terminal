@@ -2,14 +2,28 @@
 // One list for every conversation. A row opens details, and details have one main button.
 let work={rows:[],folders:[]}, loaded=false, query='', filter='', only='', picked='', choiceOf={};
 const open=new Set(), closed=new Map(), starting=new Set();
-const groups=[['block','Terblokir',30],['need','Butuh kamu',12],['new','Hasil baru',8],['run','Berjalan',20],['open','Belum selesai',6],['done','Selesai',5],['chat','Obrolan',5]];
+const groups=[['block','Terblokir',30],['need','Butuh kamu',12],['new','Hasil baru',8],['run','Berjalan',20],['later','Lanjut nanti',12],['stop','Dihentikan',8],['recent','Baru dikerjakan',12],['open','Belum selesai',6],['done','Selesai',5],['chat','Obrolan',5]];
 const rowOf=key=>work.rows.find(r=>r.key===key);
 const named=r=>r.project==='Lainnya'?'':r.project;
 const tabOf=key=>[...panes.values()].find(t=>t.session===key&&!t.exited);
 
 const crashOf=key=>[...panes.values()].find(t=>t.session===key&&t.exited&&t.activity==='error');
-/** Running comes only from a live process or a transcript that is still growing, never from a model. */
+const recentMs=3*3600000;
+const recent=r=>r.answered&&r.seen&&Date.now()-r.seen<recentMs;
+/** Tell the app that a result was read. It then stays under "Baru dikerjakan" for three hours. */
+const saw=(id,fresh=false)=>{if(id)api.seen({id,fresh}).catch(()=>{});};
+/** Where a conversation belongs: what the user or an interruption decided comes before the usual state. */
 function standing(r) {
+  const found=position(r),[kind]=found,t=tabOf(r.key);
+  if(['run','new'].includes(kind)||kind==='need'&&t&&(t.why||['waiting','error'].includes(t.activity)))return found;
+  if(r.later)return ['later','Kamu mau melanjutkan ini nanti'];
+  if(['need','block'].includes(kind))return found;
+  if(r.stopped)return ['stop','Dihentikan sebelum selesai'];
+  if(kind==='done'&&recent(r))return ['recent','Baru dikerjakan'];
+  return found;
+}
+/** Running comes only from a live process or a transcript that is still growing, never from a model. */
+function position(r) {
   const t=tabOf(r.key),settled=r.fresh||r.manual;
   if(t) {
     let live=t.activity||'open';
@@ -21,7 +35,7 @@ function standing(r) {
     if(r.status==='blocked')return ['block',r.blocker||'Terblokir'];
     if(r.ask)return ['need',r.ask];
     if(live==='done'&&!t.read)return ['new','Baru selesai menjawab'];
-  } else if(!r.answered&&!r.manual&&Date.now()-r.at<180000&&!(closed.get(r.key)>r.at-5000))return ['run','Berjalan di jendela lain'];
+  } else if(!r.answered&&!r.manual&&Date.now()-r.at<180000&&!(Math.max(closed.get(r.key)||0,r.stopped||0)>r.at-5000))return ['run','Berjalan di jendela lain'];
   if(!t&&crashOf(r.key))return ['need','Terminalnya berhenti karena error'];
   if(r.status==='blocked')return ['block',r.blocker||'Terblokir'];
   if(r.ask&&Date.now()-r.at<3*86400000)return ['need',r.ask];
@@ -59,7 +73,7 @@ function search(items,input,textOf) {
     return words.every(w=>texts[n].includes(w)||w.length>3&&parts.some(p=>(w[0]===p[0]||w[1]===p[0]||w[0]===p[1])&&near(w,p,w.length>7?2:1)));
   });
 }
-const rowText=r=>[r.blocker,r.ask,r.title,r.project,r.prompt,r.now,r.next,r.folder].join(' ');
+const rowText=r=>[r.blocker,r.ask,r.title,r.project,r.prompt,r.now,r.next,r.folder,proofs[r.key]?.code].join(' ');
 function drawChips(room=4) {
   const last=new Map();
   for(const r of work.rows)if(r.project&&r.project!=='Lainnya'&&r.status!=='chat'&&!last.has(r.project))last.set(r.project,r.at);
@@ -82,6 +96,7 @@ function drawChips(room=4) {
   if(filter==='chat')more.firstChild.nextSibling.textContent='Obrolan';
   const box=$('#chips');
   box.replaceChildren(chip('Semua',!filter&&!only,()=>{filter=only='';}),...waits('block','Terblokir','stuck'),...waits('need','Butuh kamu','wait',filter?0:accountAlerts().length),
+    ...waits('later','Lanjut nanti',''),...waits('stop','Dihentikan',''),...waits('recent','Baru dikerjakan',''),
     ...shown.map(n=>chip(n,filter===n,()=>{filter=filter===n?'':n;})),more);
   // Whole names only: what does not fit moves into the menu.
   if(room>1&&box.scrollWidth>box.clientWidth)drawChips(room-1);
@@ -90,10 +105,11 @@ function workRow(r,kind,label) {
   const b=button('','',()=>pick(r.key),'row '+kind);
   b.dataset.key=r.key;
   b.setAttribute('aria-pressed',String(r.key===picked));
-  const text=['run','new','block'].includes(kind)||kind==='need'&&label!=='Menunggu jawabanmu'?label:kind==='done'?r.note||r.now:r.next||r.now||label;
+  const text=['run','new','block','stop'].includes(kind)||kind==='need'&&label!=='Menunggu jawabanmu'?label:kind==='done'?r.note||r.now:r.next||r.now||label;
   const time=el('time','',ago(r.at));
   time.title=date(r.at,true)+' '+clock(r.at);
-  const tag=kind==='block'&&levelName[r.level]?[el('em','level '+r.level,levelName[r.level])]:[];
+  const note={recent:['dibuka',r.seen],later:['ditunda',r.later],stop:['berhenti',r.stopped],open:recent(r)&&['dibuka',r.seen]}[kind];
+  const tag=kind==='block'&&levelName[r.level]?[el('em','level '+r.level,levelName[r.level])]:note?[el('em','level',note[0]+' '+ago(note[1]))]:[];
   b.append(mark(kind),two(r.title||'Tanpa judul',...(named(r)?[el('b','',r.project),' · ']:[]),text),...tag,time);
   b.ondblclick=fire(()=>resume(r));
   return b;
@@ -143,7 +159,7 @@ function drawWork() {
     if(!full&&all.length>limit)nodes.push(button('Tampilkan '+(all.length-limit)+' lagi','',()=>{open.add(kind);drawWork();},'link more'));
   }
   if(!nodes.length) {
-    const p=el('p','empty',!loaded?'Membaca riwayat…':only&&!query?(only==='block'?'Tidak ada yang terblokir. ':'Tidak ada yang menunggu kamu. '):query||filter?'Tidak ditemukan. ':'Belum ada pekerjaan. Klik akun di kiri untuk mulai.');
+    const p=el('p','empty',!loaded?'Membaca riwayat…':only&&!query?(only==='block'?'Tidak ada yang terblokir. ':only==='need'?'Tidak ada yang menunggu kamu. ':'Tidak ada pekerjaan di kelompok ini. '):query||filter?'Tidak ditemukan. ':'Belum ada pekerjaan. Klik akun di kiri untuk mulai.');
     if(loaded&&(query||filter||only))p.append(button('Hapus filter','',()=>{query=filter=only='';$('#search').value='';drawWork();},'link'));
     nodes.push(p);
   }
@@ -160,6 +176,7 @@ function drawWork() {
   drawSide();
 }
 function pick(key) {
+  if(rowOf(key))saw(key,standing(rowOf(key))[0]==='new');
   picked=key;
   document.body.classList.toggle('reading',!!key);
   for(const n of document.querySelectorAll('.row'))n.setAttribute('aria-pressed',String(n.dataset.key===key));
@@ -255,6 +272,7 @@ function drawDetail() {
   const tools=el('div','tools');
   const done=r.status==='done';
   if(kind!=='run')tools.append(button(done?'Buka lagi':'Tandai selesai',done?'rotate-cw':'check',()=>api.mark({id:r.key,status:done?'open':'done'}),'link'));
+  if(kind!=='run')tools.append(laterButton(r));
   tools.append(button('Ganti proyek','folder',()=>renameProject(r),'link'));
   go.append(tools);
   const info=el('details');
@@ -282,6 +300,14 @@ function drawDetail() {
   pane.replaceChildren(...nodes,go);
 }
 let pastOpen='';
+function laterButton(r) {
+  const b=button(r.later?'Hapus pengingat':'Lanjut nanti','clock-3',async()=>{
+    await api.later({id:r.key,on:!r.later});
+    notice(r.later?'Pengingat dihapus.':'Disimpan di Lanjut nanti. Kamu diingatkan tiap 4 jam.');
+  },'link');
+  b.title=r.later?'Keluarkan dari Lanjut nanti':'Simpan di Lanjut nanti dan ingatkan saya';
+  return b;
+}
 /** Same text as UNBLOCKED in core.rs, for a terminal that is already open. */
 const unblockedText='Penghalang yang terakhir kamu sebut sudah saya bereskan. Cek lagi aksesnya, lalu lanjutkan pekerjaan yang tertahan. Kalau masih terhalang, sebutkan persisnya apa yang kurang.';
 function unblock(t) {

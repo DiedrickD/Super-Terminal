@@ -134,7 +134,7 @@ function remove(p,drop=false) {
   if(pending)paragraph(body,'Login di browser akan dibatalkan.');
   if(count)body.append(el('p','warning',count+' terminal akun ini akan ditutup.'));
   if(drop&&!p.draft)paragraph(body,'Percakapan akun ini tidak lagi muncul di daftar Pekerjaan. Akun di '+providers[p.provider].name+' tidak ikut terhapus.');
-  else if(!drop)paragraph(body,(isBuiltin(p)?'CLI di luar aplikasi ini ikut keluar, karena memakai login yang sama. ':'')+'Percakapan tetap tersimpan. Untuk masuk lagi, buka daftar akun yang belum masuk.');
+  else if(!drop)paragraph(body,(isBuiltin(p)?'CLI di luar aplikasi ini ikut keluar, karena memakai login yang sama. ':'')+'Percakapan tetap tersimpan. Untuk masuk lagi, klik + di samping Akun lalu pilih profil ini.');
   $('#buttons button')?.focus();
 }
 const isBuiltin=p=>['default','claude','antigravity'].includes(p.id);
@@ -198,7 +198,22 @@ function accountMenu(p,anchor) {
 }
 /** Only accounts that can be used right now, or that are busy signing in or out. */
 const listed=()=>state.accounts.filter(p=>usable().includes(p)||p.draft||p.removing||state.login?.id===p.id||liveTabs(p.id).length);
-const waitingRoom=()=>state.accounts.filter(p=>p.status==='signedOut'&&!listed().includes(p));
+function addAccount() {
+  if(state.login)return waiting();
+  const rows=listed();
+  const saved=state.accounts.filter(p=>p.status==='signedOut'&&!rows.includes(p));
+  if(!saved.length)return login();
+  const entries=[['Tambah akun baru','plus',()=>login()]];
+  for(const p of saved) {
+    const name=accountName(p),provider=providers[p.provider].name;
+    const label=name===provider?name:name+' · '+provider;
+    entries.push(['Masuk ke '+label,'log-in',()=>login(p)]);
+    // A rejected session can still have credentials that the CLI needs to clear.
+    if(p.reason)entries.push(['Keluar dari '+label,'log-out',()=>remove(p),'danger']);
+    if(!isBuiltin(p))entries.push(['Hapus '+label,'x',()=>remove(p,true),'danger']);
+  }
+  popup($('#add'),entries);
+}
 function accountRow(p,n,now) {
   const row=el('div','acct'+(state.last===p.id?' on':'')+(p.error||p.status==='offline'?' stale':'')+(p.status==='signedOut'||p.status==='missing'?' off':''));
   row.dataset.id=p.id;
@@ -256,18 +271,14 @@ function drawAccounts() {
   box.dataset.key=key;
   const active=document.activeElement?.closest?.('.acct'),which=active&&(document.activeElement.classList.contains('pick')?'.pick':'.side button');
   const top=box.scrollTop;
-  const rows=listed(),out=waitingRoom();
+  const rows=listed();
   box.replaceChildren(...rows.map((p,n)=>accountRow(p,n,now)));
   if(!rows.length)box.append(el('p','none',state.accounts.some(p=>p.status==='checking'||p.busy)?'Memeriksa akun…':'Belum ada akun yang masuk. Klik + untuk menambah akun.'));
-  const more=$('#signed-out');
-  more.hidden=!out.length;
-  more.textContent=out.length+' akun belum masuk';
-  more.onclick=()=>popup(more,out.flatMap(p=>[['Masuk ke '+accountName(p),'log-in',()=>login(p)],!isBuiltin(p)&&['Hapus '+accountName(p),'x',()=>remove(p,true),'danger']]));
   density();
   box.scrollTop=top;
   if(active)[...box.children].find(r=>r.dataset.id===active.dataset.id)?.querySelector(which)?.focus({preventScroll:true});
 }
-$('#add').onclick=fire(()=>login());
+$('#add').onclick=fire(addAccount);
 $('#refresh').onclick=fire(()=>api.refresh());
 $('#folder').onclick=()=>popup($('#folder'),[...new Set([state.folder,...work.folders])].slice(0,10).map(p=>[shortPath(p)||p,p===state.folder?'check':'folder',()=>api.useFolder(p)])
   .concat([['Pilih folder lain…','folder-open',()=>api.folder()]]));

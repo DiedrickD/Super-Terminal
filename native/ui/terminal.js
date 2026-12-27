@@ -26,6 +26,9 @@ function fit(tab=selected()) {
   if(!tab?.ready || tab.node.hidden) return;
   const width=tab.node.clientWidth,height=tab.node.clientHeight;
   if(!width||!height)return;
+  // WebGL rounds cell widths to device pixels. Fit with the renderer that will
+  // draw the first frame, before sending the grid size to ConPTY.
+  useGpu(tab);
   const size=[width,height,fontSize,devicePixelRatio].join('/');
   if(tab.fitted===size)return;
   if(tab.term.options.fontSize!==fontSize) tab.term.options.fontSize=fontSize;
@@ -33,30 +36,34 @@ function fit(tab=selected()) {
   tab.fitted=size;
 }
 new ResizeObserver(()=>fit()).observe(stage);
-// The GPU renderer halves the work of busy screens but costs memory, so only the
-// terminal on screen has one. It starts after the first paint, never before it.
+// Keep one GPU renderer, including during a brief visit to the work list.
 let gpuTimer,gpuTab;
 function dropGpu() {
   const old=gpuTab;
+  if(!old)return;
   gpuTab=null;
-  old?.gpu?.dispose();
-  if(old)old.gpu=null;
+  old.fitted=null;
+  old.gpu.dispose();
+  old.gpu=null;
 }
 function useGpu(t) {
   clearTimeout(gpuTimer);
   if(gpuTab===t)return;
-  gpuTimer=setTimeout(()=>{
-    dropGpu();
-    if(!t||t.noGpu||!panes.has(t.id)||view!=='terminal'||t.id!==activeTab||!window.WebglAddon)return;
-    try {
-      const addon=new WebglAddon.WebglAddon();
-      // Without a working GPU the terminal keeps its normal renderer.
-      addon.onContextLoss(()=>{t.noGpu=true;if(gpuTab===t)dropGpu();});
-      t.term.loadAddon(addon);
-      t.gpu=addon;
-      gpuTab=t;
-    } catch {t.noGpu=true;}
-  },t?350:3000);
+  dropGpu();
+  if(t.noGpu||!window.WebglAddon)return;
+  try {
+    const addon=new WebglAddon.WebglAddon();
+    addon.onContextLoss(()=>{
+      if(t.gpu!==addon)return;
+      t.noGpu=true;
+      dropGpu();
+      fit(t);
+    });
+    t.term.loadAddon(addon);
+    t.gpu=addon;
+    gpuTab=t;
+    t.fitted=null;
+  } catch {t.noGpu=true;}
 }
 function zoom(n) {
   fontSize=n===0?14:Math.min(26,Math.max(10,fontSize+n));
@@ -75,7 +82,7 @@ function tabStanding(t) {
   const r=rowOf(t.session);
   if(r&&(t.activity!=='open'||t.provider==='antigravity')) {
     const [kind,label]=standing(r);
-    if(t.activity!=='open'||kind==='run')return [kind,label];
+    if(t.activity!=='open'||kind==='run')return [kind,{recent:'Selesai',later:'Lanjut nanti',stop:'Dihentikan'}[kind]||label];
   }
   if(t.activity==='running')return t.why?['need',t.why]:['run','Sedang berjalan'];
   if(t.activity==='waiting'||t.why)return ['need',t.why||'Menunggu jawabanmu'];
@@ -83,23 +90,104 @@ function tabStanding(t) {
   if(t.activity==='done')return t.read?['idle','Selesai menjawab']:['new','Baru selesai menjawab'];
   return ['idle','Siap'];
 }
+function durationText(ms) {
+  const sec=Math.max(0,Math.floor(ms/1000)),pad=n=>String(n).padStart(2,'0');
+  return (sec>=3600?Math.floor(sec/3600)+':':'')+pad(Math.floor(sec/60)%60)+':'+pad(sec%60);
+}
+function ramSize(bytes) {
+  return bytes>=1e9?(bytes/1e9).toLocaleString('id-ID',{maximumFractionDigits:2})+' GB':
+    bytes<1e6?'<1 MB':Math.round(bytes/1e6)+' MB';
+}
+// The clock updates only text nodes. Memory reads are three independent,
+// one-shot samples per terminal, plus explicit refreshes from the header.
+const memorySchedule=[3000,30000,120000];
+let clockTimer;
+function tickTabs() {
+  if(document.hidden)return;
+  const now=Date.now();
+  for(const t of panes.values()) {
+    // Only work in progress has a moving clock. A finished turn keeps its final time.
+    if(t.exited||t.opening||!t.runAt)continue;
+    const duration=durationText(now-t.runAt);
+    if(t.timer)t.timer.textContent=duration;
+    if(t.turnClock&&view==='terminal'&&t===selected())t.turnClock.textContent=duration;
+  }
+}
+/** Start, pause or finish the clock of a turn. Waiting for the user does not count as work. */
+function setClock(t,running) {
+  // A failed turn also has a reason, but it is over.
+  const paused=t.activity==='waiting'||t.activity==='running'&&!!t.why;
+  if(running) {
+    t.runAt??=Date.now()-(t.paused||0);
+    t.paused=0;
+    return;
+  }
+  if(t.runAt) {
+    t.ran=Date.now()-t.runAt;
+    t.paused=paused?t.ran:0;
+    t.runAt=null;
+    if(!t.exited)readMemory(t).catch(()=>{});
+  } else if(!paused)t.paused=0;
+}
+async function readMemory(t) {
+  if(t.reading||t.exited||!panes.has(t.id))return;
+  t.reading=true;
+  try {
+    const sample=await api.terminalMemory(t.id);
+    if(t.exited||!panes.has(t.id))return;
+    t.memory=sample;
+    const size=sample?.bytes?ramSize(sample.bytes):'—';
+    const note=(sample?.bytes?'RAM privat '+sample.processes+' proses, diukur pukul '+clock(sample.at)+' WIB.':'RAM belum terbaca.')+' Klik untuk ukur ulang.';
+    t.ram.textContent='RAM '+size;
+    hint(t.ram,note);
+    t.sideRam.textContent=size;
+    const written=sample?.written!=null;
+    t.ssd.textContent='SSD '+(written?ramSize(sample.written):'—');
+    hint(t.ssd,(written?'Ditulis '+ramSize(sample.written)+', dibaca '+ramSize(sample.read)+' sejak terminal dibuka, termasuk proses yang sudah selesai. Data antarproses ikut terhitung, jadi angka ini batas atas.':'Pemakaian SSD belum terbaca.')+' Klik untuk ukur ulang.');
+    t.sideRam.title=(sample?.bytes?'RAM privat diukur pukul '+clock(sample.at)+' WIB':'RAM belum terbaca')+(written?' · SSD ditulis '+ramSize(sample.written):'');
+  } finally {t.reading=false;}
+}
+function stopSamples(t) {
+  t.samples?.forEach(clearTimeout);
+  t.samples=null;
+}
 /** Sidebar, badge and terminal header all use the same state. */
 function drawSide() {
   const tabs=[...panes.values()],box=$('#terminals');
+  for(const t of tabs)setClock(t,tabStanding(t)[0]==='run'&&!t.opening&&!t.exited);
+  if(tabs.some(t=>t.runAt))clockTimer??=setInterval(tickTabs,1000);
+  else {clearInterval(clockTimer);clockTimer=null;}
   $('#no-terminals').hidden=tabs.length>0;
   for(const [i,t] of tabs.entries()) {
     const [kind,label]=tabStanding(t),title=tabTitle(t),owner=account(t.profile)?accountName(account(t.profile)):'';
     if(!t.header) {
       t.header=el('div','term');
+      t.sideRam=el('data','side-ram');
+      const measure=async()=>{
+        await readMemory(t);
+        if(selected()===t&&[t.ram,t.ssd].includes(document.activeElement))focusTerminal();
+      };
+      t.ram=button('Ukur RAM','',measure,'link ram');
+      t.ssd=button('SSD —','',measure,'link ram ssd');
+      t.age=el('time','age','Dibuka '+clock(t.started));
       t.header.append(button('','',()=>showTab(t),'pick'),button('','x',()=>closeTab(t),'icon'));
     }
     const on=view==='terminal'&&t.id===activeTab;
-    const key=[kind,label,title,on,owner].join('|');
+    const running=kind==='run'&&!t.opening;
+    const key=[kind,label,title,on,owner,t.exited,t.opening,t.ran].join('|');
     if(t.headerKey!==key) {
       t.headerKey=key;
       t.header.className='term '+kind+(on?' on':'');
       const b=t.header.firstElementChild;
-      b.replaceChildren(mark(kind),two(title,label+' · '+owner));
+      const info=two(title),line=info.lastElementChild;
+      t.timer=null;
+      if(t.exited||t.opening)line.textContent=label+' · '+owner;
+      else {
+        t.timer=running||t.ran?el('time','',durationText(running?Date.now()-t.runAt:t.ran)):null;
+        if(t.timer)t.timer.title=running?'Durasi kerja sejak status berjalan':'Lama kerja terakhir';
+        line.append(el('span','status',running?'Jalan':label),...(t.timer?[t.timer]:[]),el('span','owner',owner),t.sideRam);
+      }
+      b.replaceChildren(mark(kind),info);
       b.setAttribute('aria-current',String(on));
       b.title=title+' · '+label+' · '+t.dir;
       hint(t.header.lastElementChild,'Tutup '+title);
@@ -119,18 +207,24 @@ function drawSide() {
   badge.title=count+' hal butuh kamu (Ctrl+Shift+J)';
   $('#home').setAttribute('aria-current',String(view==='home'));
   drawBar();
+  tickTabs();
 }
 function drawBar() {
   const t=view==='terminal'&&selected(),bar=$('#term-bar');
   if(!t)return;
   const [kind,label]=tabStanding(t),r=rowOf(t.session),p=account(t.profile);
-  const sub=[label,r&&named(r),t.kind!=='shell'&&p&&accountName(p),t.model,shortPath(t.dir),proofLabel(t)].filter(Boolean).join(' · ');
-  const key=[t.id,tabTitle(t),kind,sub,!!r].join('|');
+  const sub=[label,r&&named(r),t.kind!=='shell'&&p&&accountName(p),t.model,shortPath(t.dir),!t.runAt&&t.ran&&'bekerja '+durationText(t.ran),proofLabel(t)].filter(Boolean).join(' · ');
+  const key=[t.id,tabTitle(t),kind,sub,!!r,r?.later,t.exited,t.opening].join('|');
   if(bar.dataset.key===key)return;
   bar.dataset.key=key;
   const text=two(tabTitle(t),sub);
+  t.turnClock=null;
+  if(t.runAt) {
+    t.turnClock=el('time');
+    text.lastElementChild.replaceChildren(label+' ',t.turnClock,sub.slice(label.length));
+  }
   text.title=t.dir;
-  bar.replaceChildren(mark(kind),text,...(r?[button('Lihat rekap','',()=>{showHome();pick(r.key);},'link')]:[]),...(r&&!t.exited?[swap(t,r)]:[]),
+  bar.replaceChildren(mark(kind),text,...(!t.exited&&!t.opening?[t.age,t.ram,t.ssd]:[]),...(r&&!t.exited&&kind!=='run'?[laterButton(r)]:[]),...(r?[button('Lihat rekap','',()=>{showHome();pick(r.key);},'link')]:[]),...(r&&!t.exited?[swap(t,r)]:[]),
     hint(button('','x',()=>closeTab(t),'icon'),'Tutup terminal (Ctrl+Shift+W)'));
 }
 function show(next) {
@@ -142,7 +236,10 @@ function show(next) {
   $('#log').setAttribute('aria-current',String(next==='journal'));
   for(const t of panes.values())t.node.hidden=next!=='terminal'||t.id!==activeTab;
   api.visible(next==='terminal'?activeTab:'');
-  useGpu(next==='terminal'?selected():null);
+  if(next!=='terminal') {
+    clearTimeout(gpuTimer);
+    gpuTimer=setTimeout(dropGpu,3000);
+  }
   if(next==='home')drawWork();else drawSide();
   if(next==='journal')fire(drawJournal)();
 }
@@ -151,6 +248,7 @@ function showTab(t) {
   if(!panes.has(t.id))return;
   activeTab=t.id;
   t.seen=Date.now();
+  if(!t.read&&t.activity==='done')saw(t.session,true);
   t.read=true;
   if(t.kind!=='shell'&&!isLogin(t))choose(t.profile);
   show('terminal');
@@ -164,6 +262,7 @@ function showTab(t) {
 function activityChanged(t) {
   if(t.why!==t.screen)t.screen='';
   t.read=view==='terminal'&&t.id===activeTab&&document.hasFocus();
+  if(t.read&&t.activity==='done')saw(t.session,true);
   api.activity({id:t.id,state:t.activity,why:t.why||''});
   drawWork();
   if((view!=='terminal'||t.id!==activeTab)&&document.hasFocus()&&['waiting','error'].includes(t.activity))
@@ -171,6 +270,7 @@ function activityChanged(t) {
 }
 function dispose(t) {
   if(!panes.has(t.id))return;
+  stopSamples(t);
   if(t.session)closed.set(t.session,Date.now());
   const ids=[...panes.keys()],i=ids.indexOf(t.id);
   if(gpuTab===t)dropGpu();
@@ -255,8 +355,17 @@ async function launch(options) {
       // Claude does not report that Esc stopped it.
       if(t.provider==='claude' && (chunk==='\x1b'||chunk==='\x03') && ['running','waiting'].includes(t.activity)) {t.why='';t.activity='ready';activityChanged(t);}
     });
-    term.onResize(({cols,rows})=>{if(!t.exited && t===selected()) api.resize({id:t.id,cols,rows});});
+    term.onResize(({cols,rows})=>{if(!t.opening&&!t.exited&&t===selected())api.resize({id:t.id,cols,rows});});
     term.attachCustomKeyEventHandler(e=>{
+      // xterm sends CR for both Enter and Shift+Enter. ConPTY decodes a bare LF as
+      // Ctrl+Enter, so send Ctrl+J down/up in Win32 input mode for agent newlines.
+      if (t.kind==='agent' && e.key==='Enter' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
+        if (e.type==='keydown') {
+          e.preventDefault();
+          term.input('\x1b[74;36;10;1;8;1_\x1b[74;36;10;0;8;1_',true);
+        }
+        return false;
+      }
       if (e.altKey && !e.ctrlKey && /^[1-9]$/.test(e.key)) return false;
       if (e.ctrlKey && (['Tab','-','=','+','0'].includes(e.key) ||
         (e.shiftKey && ['t','p','b','w','c','v','h','j','f','k','y'].includes(e.key.toLowerCase()))))return false;
@@ -267,12 +376,15 @@ async function launch(options) {
       if (term.hasSelection()) copySelected();
       else pasteSelected();
     });
-    const opened=await api.open({id:t.id,account:p.id,kind,model,session,folder,unblocked,proof,pdf,cols:term.cols,rows:term.rows});
+    const {cols,rows}=term;
+    const opened=await api.open({id:t.id,account:p.id,kind,model,session,folder,unblocked,proof,pdf,cols,rows});
     if(!panes.has(t.id))return;
     t.dir=opened.dir;
     t.opening=false;
+    if(!t.exited)t.samples=memorySchedule.map(ms=>setTimeout(fire(()=>readMemory(t)),ms));
     if(opened.notice)notice(opened.notice);
-    api.resize({id:t.id,cols:term.cols,rows:term.rows});
+    // The window may have changed size while the process was starting.
+    if(term.cols!==cols||term.rows!==rows)api.resize({id:t.id,cols:term.cols,rows:term.rows});
     if(t===selected()) {fit(t);focusTerminal();}
     drawSide();
   } catch(error) {
@@ -282,6 +394,7 @@ async function launch(options) {
 }
 /** A stopped terminal says why and offers the way back. */
 function ended(t,message) {
+  stopSamples(t);
   t.exited=true;
   t.opening=false;
   if(t.activity==='open')t.activity='error';
@@ -414,9 +527,16 @@ api.listen('activity',({id,state:next,why})=>{
   activityChanged(t);
 });
 api.listen('reveal',id=>{const t=panes.get(id);if(t)showTab(t);else showHome();});
+/** The user told an agent to continue with another account. */
+api.listen('handoff',({id,account:to})=>{
+  const t=panes.get(id),r=rowOf(t?.session);
+  if(!r)return notice('Percakapan ini belum tersimpan. Kirim satu prompt dulu, lalu coba lagi.');
+  notice('Melanjutkan "'+r.title+'" di '+accountName(account(to))+'…');
+  fire(openTab)({kind:'agent',account:to,model:modelOf(to),session:r.key,name:r.title});
+});
 api.listen('notice',message=>notice(message));
 api.listen('state',onState);
-addEventListener('focus',()=>{const t=view==='terminal'&&selected();if(t&&!t.read){t.read=true;drawWork();}});
+addEventListener('focus',()=>{const t=view==='terminal'&&selected();if(t&&!t.read){if(t.activity==='done')saw(t.session,true);t.read=true;drawWork();}});
 $('#home').onclick=showHome;
 $('#settings').onclick=()=>settings();
 document.addEventListener('keydown',e=>{
@@ -450,6 +570,8 @@ document.addEventListener('keydown',e=>{
   space.nova();
   api.ready();
   if(!loaded)api.work().catch(failed);
+  setTimeout(()=>readStorage().catch(()=>{}),init.smoke?0:8000);
+  setInterval(()=>{if(!document.hidden)readStorage().catch(()=>{});},30*60000);
   if(init.smoke)window.runSmokeTest(init.smokeAgents);
 })().catch(e=>{
   $('#list').textContent='Aplikasi belum siap. '+e.message;
