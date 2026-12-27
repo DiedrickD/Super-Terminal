@@ -2,7 +2,7 @@
 
 Satu jendela untuk semua pekerjaan Codex, Claude Code dan Antigravity CLI di Windows x64: apa yang sedang berjalan, apa yang menunggu kamu, dan apa yang sudah selesai.
 
-## Super Terminal Rust 3.4.2
+## Super Terminal Rust 3.4.5
 
 Panduan bergambar: [docs/Panduan-Super-Terminal.pdf](docs/Panduan-Super-Terminal.pdf). Teknologi dan hasil ukurnya: [docs/Teknologi-Super-Terminal.pdf](docs/Teknologi-Super-Terminal.pdf)
 
@@ -58,7 +58,8 @@ Akun yang sudah masuk terlihat di panel kiri. Akun Codex dan Claude juga menampi
 - **Tombol +** di baris akun selalu membuka terminal baru.
 - **Pindah akun** di atas terminal melanjutkan pekerjaan yang sama dengan akun lain.
 - Folder untuk terminal baru dipilih di atas daftar akun.
-- **⋯** di baris akun berisi Masuk ulang dan Keluar. Akun yang belum masuk disembunyikan di bawah daftar.
+- **⋯ → Keluar** mengakhiri sesi dan menghilangkan akun dari panel kiri. Riwayat percakapan tetap tersimpan.
+- Klik **+** di samping **Akun** untuk masuk lagi ke profil lama atau menambah akun baru. Profil tambahan yang sudah keluar juga bisa dihapus dari menu ini.
 
 | Layanan | Cara masuk | Akun ganda |
 |---|---|---|
@@ -80,6 +81,12 @@ Semua agen yang dibuka dari aplikasi ini bekerja tanpa meminta izin. Codex memak
 
 Notifikasi Windows muncul setiap kali agen selesai, butuh kamu, atau gagal, berisi prompt terakhir dan hasilnya. Pekerjaan yang selesai di luar aplikasi juga diberitahukan. Terminal yang sedang kamu lihat tidak memunculkannya. Blocker memakai notifikasi peringatan sendiri dan diingatkan lagi tiap 4 jam. Dugaan izin Chrome dan izin folder dibaca dari tulisan di layar terminal, jadi bisa meleset. Antigravity tidak melaporkan status, jadi statusnya bisa terlambat sekitar 30 detik.
 
+### Durasi dan RAM terminal
+
+Saat agen bekerja, **Jalan** di panel kiri menunjukkan durasi sejak status berjalan terakhir. Saat agen menunggu atau berhenti bekerja, jam di baris itu kembali menunjukkan umur terminal. Di bagian atas chat, **Terbuka** tetap menghitung sejak tab dibuka. Format waktunya menit dan detik, ditambah jam jika sudah satu jam.
+
+Super Terminal membaca RAM privat proses CLI dan proses anak dalam grup Windows milik tab itu sekitar 3, 30, dan 120 detik setelah terminal dibuka. Sesudahnya angka tetap menunjukkan sampel terakhir. Arahkan penunjuk ke **RAM** untuk melihat waktu ukur dan jumlah proses. Klik untuk mengukur lagi. Angka memakai MB dan GB desimal. Memori tampilan bersama seperti WebView2 dan proses konsol terpisah tidak dibagi ke tab. Tanda **—** berarti sampel lengkap belum tersedia.
+
 ### Pintasan
 
 | Pintasan | Fungsi |
@@ -87,6 +94,7 @@ Notifikasi Windows muncul setiap kali agen selesai, butuh kamu, atau gagal, beri
 | Ctrl+Shift+K | Lompat cepat ke terminal, akun, atau pekerjaan |
 | Alt+1…9 | Pindah ke akun ke-1 sampai 9 |
 | Ctrl+Shift+T | Terminal baru di akun aktif |
+| Shift+Enter | Buat baris baru di chat tanpa mengirim pesan |
 | Ctrl+Tab | Terminal berikutnya |
 | Ctrl+Shift+J | Hal berikutnya yang butuh kamu |
 | Ctrl+Shift+H / Y | Pekerjaan / Riwayat |

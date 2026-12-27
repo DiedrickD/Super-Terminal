@@ -34,6 +34,7 @@
     else p.resolve(data.value);
   });
   const desk={lightMode:true,listen:(name,fn)=>listeners.set(name,fn)};
+  desk.terminalMemory=id=>call('terminalMemory',{id});
   // A script with an address of its own is compiled once and then loaded from the code cache.
   const file=document.currentScript.dataset.terminal;
   desk.loadTerminal=()=>new Promise(resolve=>{

@@ -1411,6 +1411,11 @@ impl Engine {
         };
         let keep = self.keep.remove(&id);
         let result = result.and_then(|()| {
+            self.fresh.remove(&id);
+            self.recheck.remove(&id);
+            if self.quota.remove(&id).is_some() {
+                let _ = store::write_file(&self.store.base.join("claude-quota.json"), &self.quota);
+            }
             if keep {
                 self.news.insert(id.clone(), json!({"status":"signedOut"}));
                 self.attempts.insert(id.clone(), Instant::now());
@@ -1425,7 +1430,6 @@ impl Engine {
                 next.claude = Provider::Claude.builtin().into()
             }
             self.store.commit(next)?;
-            self.fresh.remove(&id);
             self.news.remove(&id);
             self.attempts.remove(&id);
             Ok(Value::Null)
@@ -1502,7 +1506,7 @@ impl Engine {
         let status = self.news.get(&account).and_then(|v| v["status"].as_str());
         ensure!(
             !kind.is_codex() || !matches!(status, Some("signedOut" | "other")),
-            "Akun ini belum masuk. Masuk lagi lewat daftar akun belum masuk di panel kiri."
+            "Akun ini belum masuk. Klik + di samping Akun lalu pilih profil ini."
         );
         ensure!(
             !kind.is_login() || self.running(&account) == 0,
@@ -1910,6 +1914,13 @@ impl Engine {
                     "Pilih terminal aktif."
                 );
                 return Ok(Some(json!(crate::desktop::clipboard_text()?)));
+            }
+            "terminalMemory" => {
+                let id = field(d, "id")?;
+                let sample = self.tabs.get(&id).and_then(pty::Tab::memory);
+                return Ok(Some(json!(sample.map(|(bytes, processes)| {
+                    json!({"bytes":bytes, "processes":processes, "at":codex::now()})
+                }))));
             }
             "input" | "resize" | "ack" => {
                 let id = field(d, "id")?;

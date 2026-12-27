@@ -30,6 +30,7 @@ use windows::{
             JobObjects::*,
             LibraryLoader::{GetProcAddress, LoadLibraryW},
             Pipes::CreatePipe,
+            ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2},
             Threading::*,
         },
     },
@@ -358,11 +359,71 @@ pub struct Tab {
     /// What a waiting agent needs from the user.
     pub why: String,
     pub busy_since: u64,
-    _job: OwnedHandle,
+    job: OwnedHandle,
     actions: Sender<Action>,
     pub ack: SyncSender<()>,
 }
 impl Tab {
+    /// Private resident bytes for the terminal's own job, including nested jobs.
+    /// Skip a partial snapshot if a process disappears or cannot be queried.
+    pub fn memory(&self) -> Option<(u64, u32)> {
+        // JOBOBJECT_BASIC_PROCESS_ID_LIST has a variable-length tail. Bound
+        // the work per request and decline oversized process trees.
+        #[repr(C)]
+        struct Members {
+            assigned: u32,
+            count: u32,
+            ids: [usize; 256],
+        }
+        let mut members = Members {
+            assigned: 0,
+            count: 0,
+            ids: [0; 256],
+        };
+        let job = raw(&self.job);
+        unsafe {
+            QueryInformationJobObject(
+                Some(job),
+                JobObjectBasicProcessIdList,
+                (&raw mut members).cast(),
+                size_of::<Members>() as u32,
+                None,
+            )
+            .ok()?;
+        }
+        if members.count == 0 || members.count != members.assigned {
+            return None;
+        }
+        let mut total = 0u64;
+        for &pid in members.ids.get(..members.count as usize)? {
+            unsafe {
+                let process = OwnedHandle::from_raw_handle(
+                    OpenProcess(
+                        PROCESS_QUERY_LIMITED_INFORMATION,
+                        false,
+                        pid.try_into().ok()?,
+                    )
+                    .ok()?
+                    .0,
+                );
+                // A short-lived child may already have relinquished this PID.
+                let mut belongs = windows::core::BOOL::default();
+                IsProcessInJob(raw(&process), Some(job), &mut belongs).ok()?;
+                if !belongs.as_bool() {
+                    return None;
+                }
+                let mut info = PROCESS_MEMORY_COUNTERS_EX2 {
+                    cb: size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32,
+                    ..Default::default()
+                };
+                K32GetProcessMemoryInfo(raw(&process), (&raw mut info).cast(), info.cb)
+                    .ok()
+                    .ok()?;
+                total += info.PrivateWorkingSetSize as u64;
+            }
+        }
+        (total > 0).then_some((total, members.count))
+    }
     pub fn input(&self, text: String) {
         let _ = self.actions.send(Action::Write(text));
     }
@@ -475,7 +536,7 @@ pub fn open(req: Request, events: Sender<Event>, sink: Sink) -> Result<Tab> {
         state: "open".into(),
         why: String::new(),
         busy_since: 0,
-        _job: job,
+        job,
         actions,
         ack,
     })
@@ -568,6 +629,19 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn terminal_memory_includes_the_child_but_not_other_jobs() {
+        let mut shell = Shell::start();
+        let (base, count) = shell.tab.memory().unwrap();
+        assert!(base > 0 && count == 1);
+        shell.tab.input(
+            "powershell.exe -NoProfile -Command \"Write-Output ('CHILD'+'731'); Start-Sleep 10\"\r"
+                .into(),
+        );
+        shell.until("CHILD731");
+        let (both, count) = shell.tab.memory().unwrap();
+        assert!(both > base && count == 2);
     }
     #[test]
     #[ignore = "Measures the console host for about ten seconds"]
