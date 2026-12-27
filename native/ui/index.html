@@ -2,65 +2,53 @@
 <html lang="id">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src {{scripts}}; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src {{scripts}}; worker-src blob:; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Super Terminal Rust</title>
+  <title>Super Terminal</title>
   <style>{{styles}}</style>
 </head>
-<body>
-<aside id="profiles" aria-label="Akun ChatGPT">
-  <header class="brand"><img alt="" src="data:image/svg+xml;base64,{{logo}}" width="24" height="24">Super Terminal</header>
-  <div class="side-heading">
-    <h1>Akun ChatGPT</h1><span id="count"></span>
-    <button class="icon" id="refresh" aria-label="Perbarui semua kuota" title="Perbarui semua kuota"><i data-i="refresh-cw"></i></button>
-  </div>
-  <div class="account-list"><div id="accounts"></div></div>
-  <button id="add" class="add"><i data-i="plus"></i>Tambah akun</button>
-  <div class="side-end">
-    <button id="compare" title="Bandingkan kuota (Ctrl+Shift+L)"><i data-i="list-restart"></i>Bandingkan kuota</button>
-    <button id="usage" class="icon"><i data-i="arrow-up-right"></i><span>Penggunaan Codex</span></button>
-    <button id="billing" class="icon"><i data-i="calendar-days"></i><span>Langganan ChatGPT</span></button>
-  </div>
+<body data-view="home">
+<aside id="side" aria-label="Navigasi">
+  <header class="brand"><img alt="" src="data:image/svg+xml;base64,{{logo}}" width="22" height="22">Super Terminal<span class="push"></span><button id="jump" class="icon" title="Lompat cepat (Ctrl+Shift+K)" aria-label="Lompat cepat"><i data-i="search"></i></button></header>
+  <button id="home" class="nav" title="Semua pekerjaan (Ctrl+Shift+H)"><i data-i="list-todo"></i><span>Pekerjaan</span><b class="badge stuck" hidden></b><b class="badge" hidden></b></button>
+  <button id="log" class="nav" title="Semua prompt dan hasil (Ctrl+Shift+Y)"><i data-i="history"></i><span>Riwayat</span></button>
+  <div id="next"><button id="folder" title="Folder untuk terminal baru"><i data-i="folder"></i><span class="two"><small>Folder terminal baru</small><span></span></span><i data-i="chevron-down"></i></button>
+    <button id="proof"></button></div>
+  <div class="side-head"><h2 id="accounts-title">Akun <span>sisa kuota</span></h2>
+    <button id="refresh" class="icon" title="Perbarui kuota semua akun" aria-label="Perbarui kuota"><i data-i="refresh-cw"></i></button>
+    <button id="add" class="icon" title="Tambah akun" aria-label="Tambah akun"><i data-i="plus"></i></button></div>
+  <div id="accounts" role="group" aria-label="Akun"></div>
+  <button id="signed-out" hidden></button>
+  <div class="side-head"><h2 id="open-title">Terminal terbuka</h2></div>
+  <div id="terminals" role="group" aria-labelledby="open-title"></div>
+  <p id="no-terminals">Klik akun untuk membuka terminal.</p>
+  <div class="push"></div>
+  <button id="settings" class="nav"><i data-i="settings-2"></i><span>Pengaturan</span></button>
 </aside>
 <main>
-  <header class="strip">
-    <button id="sidebar" class="icon" aria-label="Panel akun" aria-expanded="true" aria-controls="profiles" title="Panel akun (Ctrl+Shift+B)"><i data-i="panel-left"></i></button>
-    <button id="folder" title="Pilih folder untuk terminal baru"><i data-i="folder"></i><span></span><i data-i="chevron-down"></i></button>
-    <div id="tabs" role="group" aria-label="Tab terminal"></div>
-    <button class="icon" id="new" aria-label="Terminal baru" title="Terminal baru (Ctrl+Shift+T)"><i data-i="plus"></i></button>
-    <button class="icon" id="menu" title="Pilihan terminal" aria-label="Pilihan terminal" aria-controls="popover"><i data-i="chevron-down"></i></button>
-    <div class="push"></div>
-    <button id="access" hidden title="Codex bisa mengubah file dan menjalankan perintah tanpa meminta izin" aria-label="Codex, akses penuh"><i data-i="shield-alert"></i><span>Akses penuh</span></button>
-    <button id="notulis" title="Notulis (Ctrl+Shift+N)" aria-label="Notulis" aria-keyshortcuts="Control+Shift+N"><i data-i="notebook-text"></i><span>Notulis</span><b hidden></b></button>
-    <button id="guide" class="icon" title="Pintasan dan panduan (F1)" aria-label="Pintasan dan panduan"><i data-i="keyboard"></i></button>
-  </header>
-  <div id="stage">
-    <div id="empty">
-      <section class="launcher" aria-labelledby="empty-title">
-        <div class="launch-heading">
-          <h2 id="empty-title">Terminal baru</h2>
-          <p id="empty-note">Memeriksa akun Codex…</p>
-        </div>
-        <div id="empty-buttons"></div>
-        <div id="agent-buttons">
-          <button id="shell" class="launch" data-kind="shell" title="Buka PowerShell (Ctrl+Shift+P)"><i data-i="terminal"></i>PowerShell</button>
-          <p class="login-hint">Antigravity dan Claude Code memakai akun masing-masing di Windows.</p>
-        </div>
-      </section>
+  <section id="work" aria-label="Pekerjaan">
+    <div id="list-pane">
+      <header class="work-head">
+        <div class="title-row"><h1>Pekerjaan</h1><div id="writer"></div></div>
+        <label class="search"><i data-i="search"></i><input id="search" type="search" placeholder="Cari judul, proyek, atau prompt" aria-label="Cari pekerjaan" autocomplete="off" spellcheck="false"></label>
+        <div id="chips" role="group" aria-label="Saring menurut proyek"></div>
+      </header>
+      <div id="list"><p class="empty">Membaca riwayat…</p></div>
     </div>
-  </div>
+    <div id="detail" aria-live="off"></div>
+  </section>
+  <section id="journal" aria-label="Riwayat" hidden>
+    <header class="work-head">
+      <div class="title-row"><h1>Riwayat</h1><div class="days"><button id="day-back" class="icon" title="Hari sebelumnya" aria-label="Hari sebelumnya"><i data-i="arrow-left"></i></button><b id="day"></b><button id="day-next" class="icon" title="Hari berikutnya" aria-label="Hari berikutnya"><i data-i="arrow-right"></i></button></div></div>
+      <p id="day-note" class="note"></p>
+    </header>
+    <div id="turns"></div>
+  </section>
+  <section id="terminal" aria-label="Terminal" hidden>
+    <header id="term-bar"></header>
+    <div id="stage"></div>
+  </section>
 </main>
-<footer>
-  <div id="sync"><i data-i="square-terminal"></i><span></span></div>
-  <div class="status"><span class="led"></span><span id="identity"></span><span id="pwd"></span></div>
-  <div id="capacity"></div>
-  <div id="version"></div>
-  <div class="size" role="group" aria-label="Ukuran tulisan terminal">
-    <button id="shrink" class="icon" title="Perkecil tulisan (Ctrl dan -)" aria-label="Perkecil tulisan"><i data-i="minus"></i></button>
-    <button id="zoom" title="Kembalikan ukuran tulisan" aria-label="Kembalikan ukuran tulisan">14</button>
-    <button id="grow" class="icon" title="Perbesar tulisan (Ctrl dan +)" aria-label="Perbesar tulisan"><i data-i="plus"></i></button>
-  </div>
-</footer>
 <div id="popover" role="group" hidden></div>
 <dialog aria-labelledby="heading">
   <form id="form">

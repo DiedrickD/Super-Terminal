@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -91,6 +91,66 @@ impl Cancel {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SessionIssue {
+    Unauthorized,
+    Revoked,
+    LoginRequired,
+}
+impl std::fmt::Display for SessionIssue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Revoked => "Sesi dicabut. Silakan login ulang.",
+            _ => "Sesi berakhir. Silakan login ulang.",
+        })
+    }
+}
+impl std::error::Error for SessionIssue {}
+impl SessionIssue {
+    fn from_rpc(error: &Value) -> Option<Self> {
+        // Only a rejected refresh token is definitive. An access-token 401 can recover.
+        let message = error["message"]
+            .as_str()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let code = error["data"]["code"].as_str().unwrap_or_default();
+        let matches = |terms: &[&str]| terms.iter().any(|s| code == *s || message.contains(s));
+        if matches(&["refresh token was revoked", "refresh_token_revoked"]) {
+            Some(Self::Revoked)
+        } else if matches(&[
+            "refresh_token_expired",
+            "refresh_token_reused",
+            "refresh_token_invalidated",
+            "sign in again",
+        ]) {
+            Some(Self::LoginRequired)
+        } else if matches(&[
+            "unauthorized",
+            "unauthorised",
+            "token_revoked",
+            "not logged in",
+            "login required",
+        ]) || message
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|s| s == "401")
+            || error["code"] == 401
+        {
+            Some(Self::Unauthorized)
+        } else {
+            None
+        }
+    }
+
+    fn signed_out(self) -> Value {
+        let reason = if self == Self::Revoked {
+            "revoked"
+        } else {
+            "reauth"
+        };
+        json!({"status":"signedOut", "reason":reason})
+    }
+}
+
 struct Client {
     child: Child,
     lines: mpsc::Receiver<Value>,
@@ -116,6 +176,7 @@ impl Client {
                 crate::launcher::Kind::Codex,
                 Some(bin),
                 home,
+                false,
             ))
             .current_dir(env::var_os("USERPROFILE").unwrap_or_default())
             .creation_flags(CREATE_NO_WINDOW.0)
@@ -152,7 +213,10 @@ impl Client {
     fn recv(&self, until: Instant) -> Result<Value> {
         loop {
             ensure!(!self.cancel.stopped(), "Dibatalkan.");
-            ensure!(Instant::now() < until, "Waktu tunggu Codex habis.");
+            ensure!(
+                Instant::now() < until,
+                "Codex terlalu lama merespons. Coba lagi."
+            );
             match self.lines.recv_timeout(Duration::from_millis(80)) {
                 Ok(v) => return Ok(v),
                 Err(mpsc::RecvTimeoutError::Disconnected) => bail!("Koneksi Codex terputus."),
@@ -170,25 +234,8 @@ impl Client {
                 continue;
             }
             if let Some(e) = v.get("error") {
-                let m = e["message"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
-                if [
-                    "401",
-                    "unauthorized",
-                    "unauthorised",
-                    "refresh_token_expired",
-                    "refresh_token_reused",
-                    "refresh_token_invalidated",
-                    "not logged in",
-                    "login required",
-                    "sign in again",
-                ]
-                .iter()
-                .any(|s| m.contains(s))
-                {
-                    bail!("Sesi berakhir.")
+                if let Some(issue) = SessionIssue::from_rpc(e) {
+                    return Err(issue.into());
                 }
                 bail!("Layanan Codex belum merespons.")
             }
@@ -267,7 +314,7 @@ pub fn logout(bin: &Path, home: &Path, cancel: Cancel) -> Result<()> {
     Ok(())
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LocalTool {
     pub name: String,
     pub command: String,
@@ -393,7 +440,9 @@ fn limits(v: &Value) -> Result<Value> {
 }
 fn read(client: &mut Client, home: &Path, renew: bool, early: &impl Fn(Value)) -> Result<Value> {
     let account = client.request("account/read", json!({"refreshToken":renew}))?;
-    let a = &account["account"];
+    let a = account
+        .get("account")
+        .context("Jawaban akun tidak lengkap.")?;
     if a.is_null() {
         return Ok(json!({"status":"signedOut"}));
     }
@@ -402,18 +451,14 @@ fn read(client: &mut Client, home: &Path, renew: bool, early: &impl Fn(Value)) -
         .as_str()
         .unwrap_or("unknown")
         .to_ascii_lowercase();
-    if a["type"] != "chatgpt" || plan != "plus" {
-        return Ok(json!({"status":"other","email":email,"plan":plan}));
+    if a["type"] != "chatgpt" {
+        // Usage-based logins work in Codex but have no plan allowance to display.
+        return Ok(json!({"status":"ready","email":email,"plan":"api","checked":now()}));
     }
-    let mut out = json!({"status":"ready","email":email,"plan":"plus"});
+    let mut out = json!({"status":"ready","email":email,"plan":plan});
     early(out.clone());
     let data = client.request("account/rateLimits/read", Value::Null)?;
     let q = limits(&data)?;
-    if let Some(p) = q["plan"].as_str()
-        && !matches!(p, "unknown" | "plus")
-    {
-        return Ok(json!({"status":"other","email":email,"plan":p}));
-    }
     out["limits"] = q;
     out["period"] = json!(period(home, email, data["accountId"].as_str()));
     out["checked"] = json!(now());
@@ -423,18 +468,26 @@ pub fn check(bin: &Path, home: &Path, cancel: Cancel, early: impl Fn(Value)) -> 
     if !home.is_dir() {
         return Ok(json!({"status":"signedOut"}));
     }
-    for renew in [false, true] {
+    check_session(|renew| {
         let mut c = Client::new(bin, home, cancel.clone())?;
-        match read(&mut c, home, renew, &early) {
-            Err(e) if e.to_string() == "Sesi berakhir." => {
-                if renew {
-                    return Ok(json!({"status":"signedOut"}));
-                }
-            }
-            other => return other,
-        }
+        read(&mut c, home, renew, &early)
+    })
+}
+
+fn check_session(mut attempt: impl FnMut(bool) -> Result<Value>) -> Result<Value> {
+    match attempt(false) {
+        Err(e) => match e.downcast::<SessionIssue>()? {
+            SessionIssue::Unauthorized => (),
+            issue => return Ok(issue.signed_out()),
+        },
+        ok => return ok,
     }
-    Err(anyhow!("Kuota belum tersedia."))
+    // A forced refresh can return a null account instead of a second RPC error.
+    match attempt(true) {
+        Ok(info) if info["status"] == "signedOut" => Ok(SessionIssue::LoginRequired.signed_out()),
+        Err(e) => Ok(e.downcast::<SessionIssue>()?.signed_out()),
+        ok => ok,
+    }
 }
 
 #[cfg(test)]

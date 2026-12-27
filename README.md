@@ -1,92 +1,133 @@
 # Super Terminal
 
-Super Terminal menjalankan Codex, Antigravity CLI (`agy`), Claude Code, dan PowerShell dalam tab di Windows x64. Pasang CLI yang ingin Anda gunakan. Antigravity dan Claude Code bisa dibuka tanpa memasang Codex atau masuk ke ChatGPT.
+Satu jendela untuk semua pekerjaan Codex, Claude Code dan Antigravity CLI di Windows x64: apa yang sedang berjalan, apa yang menunggu kamu, dan apa yang sudah selesai.
 
-## Mulai memakai Antigravity dan Claude Code
+## Super Terminal Rust 3.4.2
 
-1. Pilih folder kerja. Klik **Antigravity** atau **Claude Code** di layar awal, atau buka panah di samping **+** jika sudah ada tab.
-2. Untuk login pertama, buka menu panah, pilih **Masuk ke Antigravity** atau **Masuk ke Claude Code**, lalu ikuti petunjuk CLI. Setelah verifikasi selesai, klik **+** untuk memulai sesi. Jika CLI sudah masuk atau memakai konfigurasi API, langsung buka tab biasa.
-3. Untuk melanjutkan percakapan terakhir, pilih **Lanjutkan Antigravity** atau **Lanjutkan Claude Code** pada folder kerja yang sesuai. Kedua pilihan menjalankan `--continue`. Ketik `/resume` di dalam tab untuk memilih riwayat lain.
+Panduan bergambar: [docs/Panduan-Super-Terminal.pdf](docs/Panduan-Super-Terminal.pdf). Teknologi dan hasil ukurnya: [docs/Teknologi-Super-Terminal.pdf](docs/Teknologi-Super-Terminal.pdf)
 
-| Terminal | Pintasan | Perintah login | Lokasi bawaan |
-|---|---|---|---|
-| [Antigravity CLI](https://antigravity.google/docs/cli/reference/) | Ctrl+Shift+A | `agy login` | `%LOCALAPPDATA%\agy\bin\agy.exe` |
-| [Claude Code](https://code.claude.com/docs/en/cli-reference) | Ctrl+Shift+K | `claude auth login` | `%USERPROFILE%\.local\bin\claude.exe` |
-| PowerShell | Ctrl+Shift+P | — | Bawaan Windows |
+### Pekerjaan
 
-Jika aplikasi tidak menemukan CLI, ikuti panduan instalasi [Antigravity](https://antigravity.google/docs/cli/getting-started/) atau [Claude Code](https://code.claude.com/docs/en/setup). Super Terminal juga mencari berkas `.exe` tersebut di folder absolut pada `PATH`. Buka ulang aplikasi setelah pemasangan.
+Layar awal menampilkan semua percakapan 45 hari terakhir (maksimal 100 per akun), termasuk yang dibuka di luar aplikasi ini:
 
-**Akun dan kuota.** Profil di panel kiri mengelompokkan tab dan mengatur akun Codex. Berpindah profil tidak mengganti akun Google atau Claude. Kedua CLI memakai login, izin dan riwayat masing-masing pada pengguna Windows yang sama. Super Terminal tidak meneruskan pengaturan akses penuh atau `CODEX_HOME` ke keduanya. Untuk melihat pemakaian, ketik `/usage` di tab [Antigravity](https://antigravity.google/docs/cli/reference/) atau [Claude Code](https://code.claude.com/docs/en/commands). Angka di panel kiri hanya berlaku untuk Codex.
+| Kelompok | Artinya |
+|---|---|
+| **Terblokir** | Ada penghalang yang harus dibereskan dulu: akses, izin, login, layanan mati, atau menunggu orang lain |
+| **Butuh kamu** | Tertahan sampai kamu bertindak: izin, akses Chrome atau repo, login, pertanyaan, error, kuota habis |
+| **Hasil baru** | Agen selesai menjawab dan belum kamu lihat |
+| **Berjalan** | Agen sedang bekerja di sini atau di jendela lain |
+| **Belum selesai** | Masih ada sisa pekerjaan |
+| **Selesai** | Tidak ada lagi yang perlu dilakukan |
 
-**Tab baru.** Klik **+** atau tekan **Ctrl+Shift+T** untuk membuka sesi baru dengan jenis terminal aktif. Saat memilih folder baru dari tab Antigravity atau Claude Code, sesi lama tetap berjalan dan aplikasi membuka tab baru di folder pilihan. Tekan **Ctrl+Tab** untuk berpindah dan **Ctrl+Shift+W** untuk menutup tab.
+Sapaan dan pertanyaan lepas disembunyikan di **Lainnya → Obrolan**. Klik satu baris untuk melihat prompt terakhir, posisi, dan langkah berikutnya. Kalau statusnya keliru, pilih **Tandai selesai** atau **Buka lagi**. Pilihanmu berlaku sampai percakapan itu berubah.
 
-## Notulis di Super Terminal Rust 2.4.0
+**Terblokir** dan **Butuh kamu** juga menjadi saringan di atas daftar, dan bisa digabung dengan satu proyek.
 
-1. Buka **Notulis** di kanan atas atau tekan **Ctrl+Shift+N**. Pilih akun Codex yang sudah masuk, lalu klik **Aktifkan**. Notulis awalnya nonaktif.
-2. Buka tab Codex baru dan kirim prompt seperti biasa. Setelah jawaban selesai, Notulis memakai satu proses Codex terpisah untuk membuat **Kesimpulan**, **Konteks**, dan **Pertanyaan**. Pekerjaan dari beberapa tab diproses bergiliran. Terminal asal tetap bisa dipakai.
-3. Klik notifikasi Windows untuk membuka catatan. **Salin konteks** menyalin prompt dan rangkuman untuk dipakai saat melanjutkan pekerjaan. Pakai **Hanya tab aktif** atau **Buka tab asal** selama tab masih tersedia.
+### Blocker
 
-**Model dan terminal lain** tersedia saat memilih akun dan di **Notulis → Pengaturan**. Kosongkan model untuk memakai bawaan Codex CLI atau isi ID model yang tersedia bagi akun tersebut dan pilih tingkat penalaran. Claude Code dan Antigravity memiliki pilihan terpisah. Buka tab baru setelah mengubah akun atau pilihan terminal. Pilih **Nonaktif** di daftar akun untuk berhenti. Perubahan akun atau pilihan terminal membatalkan antrean sebelumnya.
+Agen kadang menutup jawabannya dengan rapi padahal sebagian pekerjaan tertahan, misalnya karena sesi Teleport habis atau folder Google Drive belum dibagikan. Pekerjaan seperti itu masuk ke **Terblokir**, bukan **Selesai**, lengkap dengan penghalangnya, tindakan yang kamu perlukan, yang tertunda, dan tingkat kepentingannya.
 
-**Notifikasi** menampilkan potongan prompt dan baris pertama ringkasan saat catatan siap. Coba **Uji notifikasi** untuk memeriksa pengaturan Windows. Matikan centang notifikasi jika orang lain bisa melihat layar. Jika pembuatan ringkasan gagal, Notulis menandai catatan sebagai cuplikan jawaban. Periksa login, kuota dan model akun pilihan.
+Setelah beres, klik **Sudah beres, lanjutkan**. Agen diminta mengecek ulang lalu meneruskan pekerjaannya. Statusnya ditentukan oleh penulis rekap. Tanpa penulis rekap, aplikasi hanya mengenali kalimat umum seperti "belum punya akses". Pekerjaan yang terakhir aktif sebelum 20 Desember 2026 tidak dihitung terblokir. Tanggalnya bisa diubah di **Pengaturan**.
 
-### Data dan batasan
+### Bukti
 
-- Semua tab Codex baru dari semua profil serta terminal yang Anda centang mengirim prompt, jawaban akhir dan konteks sebelumnya ke akun Notulis. Setiap rangkuman memakai kuota akun itu. Aktifkan hanya untuk percakapan yang boleh dibagikan ke akun tersebut. Hindari rahasia. Tab PowerShell dan perintah login khusus tidak dicatat.
-- Notulis memakai pemicu saat jawaban selesai. Tab yang sudah berjalan dan riwayat sebelum aktivasi tidak dipindai. Konteks mengikuti profil, CLI dan ID percakapan yang sama selama catatannya masih tersedia. Batas masukan sekitar 8.000 karakter prompt dan 20.000 karakter jawaban. Untuk teks panjang, bagian awal dan akhir dipertahankan.
-- Komputer menyimpan hingga 100 catatan, termasuk prompt, sebagai teks JSON tanpa enkripsi tambahan di `%LOCALAPPDATA%\SuperTerminal\notulis.json`. **Hapus catatan** menghapus riwayat Notulis dan membatalkan antreannya. Riwayat masing-masing CLI tetap ada. Tutup aplikasi setelah antrean selesai agar pekerjaan yang tertunda tidak terputus.
-- [Codex](https://developers.openai.com/codex/config-advanced/) memakai `notify` khusus untuk tab yang dipantau. Ini menggantikan perintah `notify` lain selama tab berjalan. Batas panjang baris perintah Windows dapat membuat peristiwa yang sangat besar terlewat. [Claude Code](https://code.claude.com/docs/en/hooks) memakai `UserPromptSubmit` dan `Stop` lewat pengaturan sesi.
-- Jika Anda mencentang [Antigravity](https://antigravity.google/docs/hooks/?tab=cli), aplikasi menambahkan entri `super-terminal-notulis` di `%USERPROFILE%\.gemini\config\hooks.json` serta memakai `--no-server` pada tab baru. Pemicu hanya memproses tab bertanda dari Super Terminal dan mencari pasangan prompt serta jawaban terakhir dalam 4 MiB terakhir transkrip. Hapus centang sebelum memindahkan aplikasi agar entri itu dilepas. Versi CLI yang tidak mengirim data yang diperlukan bisa melewatkan catatan.
+Mati secara bawaan. Klik **Bukti** di samping folder untuk memintanya di chat baru berikutnya, dengan atau tanpa PDF. Agen menulis hasil yang diharapkan, screenshot, dan benchmark ke `%LOCALAPPDATA%\SuperTerminal\bukti`. Aplikasi memeriksa bentuk laporannya, menampilkannya di detail pekerjaan, dan mencetak PDF lewat Microsoft Edge.
 
-## Super Terminal Rust 2.4.0 dari kode sumber
+### Lanjutkan
 
-Jika memakai paket dari [GitHub Releases](https://github.com/DiedrickD/Super-Terminal/releases), pilih versi 2.3.0 atau lebih baru untuk dukungan kedua CLI. Ekstrak seluruh isi ZIP dan buka **Super Terminal Rust.exe**. Biarkan `WebView2Loader.dll` di folder yang sama. Aplikasi memerlukan WebView2 Runtime.
+Tombol **Lanjutkan** membuka terminal. Kamu bisa memilih akun dan modelnya dulu:
 
-Untuk membangun dari kode sumber, siapkan juga Rust dan Node.js. Jalankan perintah berikut dari folder proyek untuk membangun, menguji, dan memasang aplikasi.
+- **Akun yang sama** melanjutkan percakapan aslinya dengan konteks penuh.
+- **Akun atau agen lain** memulai percakapan baru. Agen itu membaca paket singkat (maksimal sekitar 9.700 karakter) berisi tujuan, prompt terakhir, posisi, jawaban terakhir dan keadaan Git, ditambah lokasi transkrip lengkap. Cara ini juga dipakai kalau folder asalnya sudah dihapus. Isi paket terkirim ke penyedia model tujuan.
+
+Sepuluh paket terakhir per folder tersimpan di `%LOCALAPPDATA%\SuperTerminal\handoff`.
+
+### Rekap otomatis
+
+Satu akun Claude Code atau Codex menulis judul, proyek, status dan posisi setiap percakapan. Pilih akun dan modelnya di **Pengaturan → Penulis rekap**, atau pilih **Mati**. Fitur ini mati di pemasangan baru. Akun yang dulu dipilih untuk Notulis tetap dipakai, dengan model `haiku` untuk Claude.
+
+- Potongan percakapan 14 hari terakhir dari semua agen dikirim ke akun itu dan memakai kuotanya. Hanya percakapan yang berubah yang dikirim, maksimal 12 sekaligus.
+- Prosesnya berjalan tanpa alat dan tanpa menyimpan sesi. Pola kata sandi dan token disamarkan sebisanya, jadi tetap hindari menulis rahasia di prompt.
+- Tanpa penulis, aplikasi mengambil kalimat dari jawaban agen dan recap bawaan Claude Code.
+
+### Akun
+
+Akun yang sudah masuk terlihat di panel kiri. Akun Codex dan Claude juga menampilkan sisa kuota 5 jam dan mingguan serta waktu reset. Akun Codex menambahkan akhir periode dan jumlah reset tersimpan (↻). Kuota Claude ditanyakan ke Claude Code setiap 3 menit tanpa mengirim prompt. Cek ini tetap jalan walau `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` aktif, dengan telemetri dan laporan error dimatikan.
+
+- **Klik akun** menampilkan terminal terakhirnya, atau membuka yang baru kalau belum ada.
+- **Tombol +** di baris akun selalu membuka terminal baru.
+- **Pindah akun** di atas terminal melanjutkan pekerjaan yang sama dengan akun lain.
+- Folder untuk terminal baru dipilih di atas daftar akun.
+- **⋯** di baris akun berisi Masuk ulang dan Keluar. Akun yang belum masuk disembunyikan di bawah daftar.
+
+| Layanan | Cara masuk | Akun ganda |
+|---|---|---|
+| Codex | ChatGPT di browser, kode perangkat, kunci API, access token | Ya, lewat `CODEX_HOME` |
+| Claude Code | Langganan Claude, Anthropic Console, SSO | Ya, lewat `CLAUDE_CONFIG_DIR` |
+| Antigravity | Google di browser, tautan dan kode | Tidak. CLI menyimpan satu login per pengguna Windows |
+
+Sebagian login Anthropic Console disimpan untuk seluruh pengguna Windows sehingga bisa berlaku di akun Claude lain.
+
+### Akses penuh
+
+Semua agen yang dibuka dari aplikasi ini bekerja tanpa meminta izin. Codex memakai `--sandbox danger-full-access --ask-for-approval never`. Claude Code dan Antigravity memakai `--dangerously-skip-permissions`. Agen bisa mengubah dan menghapus file, menjalankan perintah, dan memakai internet. Buka hanya folder yang kamu percaya.
+
+### Riwayat
+
+**Riwayat** menampilkan setiap prompt dan hasilnya per hari, dari semua akun. Di rincian pekerjaan, **Semua prompt dan hasil** menampilkan satu percakapan utuh. Keduanya dibaca langsung dari transkrip CLI di komputer ini, tanpa memakai kuota.
+
+### Notifikasi
+
+Notifikasi Windows muncul setiap kali agen selesai, butuh kamu, atau gagal, berisi prompt terakhir dan hasilnya. Pekerjaan yang selesai di luar aplikasi juga diberitahukan. Terminal yang sedang kamu lihat tidak memunculkannya. Blocker memakai notifikasi peringatan sendiri dan diingatkan lagi tiap 4 jam. Dugaan izin Chrome dan izin folder dibaca dari tulisan di layar terminal, jadi bisa meleset. Antigravity tidak melaporkan status, jadi statusnya bisa terlambat sekitar 30 detik.
+
+### Pintasan
+
+| Pintasan | Fungsi |
+|---|---|
+| Ctrl+Shift+K | Lompat cepat ke terminal, akun, atau pekerjaan |
+| Alt+1…9 | Pindah ke akun ke-1 sampai 9 |
+| Ctrl+Shift+T | Terminal baru di akun aktif |
+| Ctrl+Tab | Terminal berikutnya |
+| Ctrl+Shift+J | Hal berikutnya yang butuh kamu |
+| Ctrl+Shift+H / Y | Pekerjaan / Riwayat |
+| Ctrl+Shift+F | Cari pekerjaan |
+| Ctrl+Shift+P | PowerShell |
+| Ctrl+Shift+W | Tutup terminal |
+| Ctrl+Shift+B | Sembunyikan panel kiri |
+| Ctrl+Shift+C / V | Salin / tempel |
+| Ctrl + / - / 0 | Ukuran tulisan |
+
+### Data
+
+Semua ada di `%LOCALAPPDATA%\SuperTerminal`: akun di `profiles-v3.json`, rekap di `digest.json`, perbaikan status dan nama proyek di `work.json`. Riwayat CLI hanya dibaca. Berkas versi lama (`profiles-v2.json`, `projects.json`, `notulis.json`) tidak diubah.
+
+## Membangun Super Terminal Rust
+
+Aplikasi memerlukan WebView2 Runtime. Untuk membangun, siapkan Rust dan Node.js, lalu jalankan dari folder proyek:
 
 ```powershell
 npm.cmd ci
 .\scripts\install-rust.ps1 -Run
 ```
 
-Antarmuka memuat xterm.js hanya saat Anda membuka tab pertama. **Ctrl+Shift+B** menyembunyikan atau menampilkan panel akun. Tekan **F1** untuk melihat semua pintasan.
-
-Buka **Super Terminal Rust** dari Desktop atau Start. Versi Windows ini memakai Rust untuk profil, proses Codex, dan terminal ConPTY. WebView2 menampilkan antarmuka dan xterm.js. Panel kiri menampilkan status pekerjaan tiap akun. Tanda centang menandai akun yang sedang ditampilkan. Jumlah terminal yang terbuka ada di bagian bawah jendela.
-
-Memilih akun atau melihat kuota tidak lagi menjalankan Codex. Klik akun yang sudah masuk, lalu pilih salah satu tombol berikut.
-
-- **Codex hemat** membuka tab tanpa menjalankan server MCP lokal opsional yang terdeteksi di konfigurasi Codex. Ini mode bawaan saat membuka tab Codex dengan **+**.
-- **Codex lengkap** memuat alat sesuai konfigurasi Codex. Gunakan mode ini untuk pekerjaan yang memerlukan alat lokal seperti Playwright.
-- **Riwayat** membuka pemilih percakapan tersimpan untuk akun dan folder kerja tersebut. Untuk melanjutkan dengan semua alat, klik panah di samping **+** lalu pilih **Riwayat · lengkap**.
-
-Tab tetap berjalan saat Anda pindah akun. Untuk membebaskan RAM, tutup tab dengan **×** atau **Ctrl+Shift+W**. Proses di tab itu berhenti. Anda tetap login dan bisa langsung membuka tab baru. **Riwayat** memulihkan percakapan yang sudah tersimpan. Perintah yang terhenti perlu dijalankan kembali.
-
-**Login ulang dari Pratinjau 2.2.2.** Jendela Pratinjau lama membatasi perubahan akun. Setelah instalasi, buka **Super Terminal Rust** dari Desktop dan pilih **⋯ → Login ulang** pada profil yang sudah keluar. Pintasan bawaan Pratinjau juga akan membuka aplikasi utama. Tab lama tetap berjalan di jendela sebelumnya.
-
-Jika pembaruan dipasang saat jendela masih terbuka, simpan pekerjaan dan buka ulang aplikasi saat semua terminal boleh berhenti. Pilihan mode berlaku per tab dan tidak mengubah berkas konfigurasi Codex.
-
-Untuk membatalkan penambahan profil, pilih **Lihat login → Batalkan login**. Untuk profil tambahan lain, pilih **⋯ → Keluarkan akun**. Aplikasi akan meminta konfirmasi sebelum menutup terminal milik profil itu. Akun ChatGPT di layanan OpenAI dan riwayat lokal tetap ada.
-
-Versi Rust mengimpor daftar profil satu kali ke `%LOCALAPPDATA%\SuperTerminal\profiles-v2.json`. Kedua versi memakai folder sesi Codex yang sama. Keluar dari satu profil dapat memengaruhi sesi profil itu di aplikasi lama. Jumlah terminal dihitung per jendela Rust. Terminal yang sudah berjalan di versi lama tetap dikelola oleh versi lama.
-
-Lihat [hasil audit, pengujian, dan cara membangun versi Rust](AUDIT-RUST.md).
+Skrip ini menjalankan tes sebelum memasang. CLI dicari di `%LOCALAPPDATA%\agy\bin`, `%USERPROFILE%\.local\bin` dan folder absolut pada `PATH`. [Audit versi 2.x](AUDIT-RUST.md) masih tersedia sebagai arsip.
 
 ## Super Terminal 1.1.0 dengan Electron
 
-Buka **Super Terminal** dari Desktop atau Start. Profil **Utama** mengikuti sesi Codex bawaan di komputer ini. Jika akun Plus aktif, versi Electron membuka Codex otomatis saat pertama kali memilih profil. Gunakan menu panah atau pintasan untuk membuka terminal lain.
+Bagian ini sampai **Akses dan penyimpanan** menjelaskan versi Electron. Buka **Super Terminal** dari Desktop atau Start. Profil **Utama** mengikuti sesi Codex bawaan di komputer ini. Jika akun Plus aktif, versi Electron membuka Codex otomatis saat pertama kali memilih profil. Gunakan menu panah atau pintasan untuk membuka terminal lain.
 
 ## Tambah dan pindah akun Codex
 
 1. Klik **Tambah akun** dan beri nama yang mudah dibedakan.
 2. Pilih **Masuk dengan ChatGPT**. Di browser, pilih akun tujuan dan selesaikan verifikasi OpenAI. Edge InPrivate membantu memilih akun berbeda. Jika browser masih memilih akun sebelumnya, gunakan opsi ganti akun di halaman resmi.
 3. Setelah masuk, periksa email profil. Dua profil dengan email yang sama bisa menunjukkan kuota akun yang sama.
-4. Klik nama akun atau tekan **Alt+1** sampai **Alt+9**. **Bandingkan kuota** atau **Ctrl+Shift+L** membuka tabel. Klik baris untuk berpindah.
+4. Klik nama akun di panel kiri atau tekan **Alt+1** sampai **Alt+9** untuk berpindah.
 
 Saat berpindah akun, tab dan proses profil lain tetap berjalan. Percakapan dan riwayat tetap di profil asal. Jika dua akun membuka folder kerja yang sama, keduanya bisa mengubah file yang sama.
 
 ## Membaca status pekerjaan
 
-Saat Codex melaporkan bahwa respons sudah selesai, tab dan panel akun menampilkan **Selesai**. Anda bisa langsung mengirim pesan berikutnya di tab yang sama. Saat Codex mulai mengerjakannya, status kembali menjadi **Berjalan**. **Menunggu** berarti Codex memerlukan masukan Anda. **Gagal** menandai kesalahan.
+Saat Codex melaporkan bahwa respons sudah selesai, tab dan panel akun menampilkan **Selesai**. Kamu bisa langsung mengirim pesan berikutnya di tab yang sama. Saat Codex mulai mengerjakannya, status kembali menjadi **Berjalan**. **Menunggu** berarti Codex menunggu jawabanmu. **Gagal** menandai kesalahan.
 
 Jika beberapa tab memakai satu akun, panel akun mengutamakan pekerjaan yang berjalan atau menunggu masukan. Lihat setiap tab untuk memeriksa hasilnya. Status mengikuti sinyal [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status) dari CLI. PowerShell dan CLI yang tidak mengirim sinyal tetap berstatus **Terbuka** sampai proses berakhir. Keluar dengan kode 0 menampilkan **Selesai**. Menutup tab terakhir mengembalikan status akun ke **Berhenti**.
 
@@ -94,9 +135,9 @@ Menutup aplikasi menghentikan terminal dan menyimpan pilihan profil. Untuk membu
 
 ## Membaca kuota
 
-Persentase menunjukkan sisa kuota Codex untuk rentang 5 jam dan mingguan yang dikembalikan server. Jadwal reset memakai WIB. Tanda — berarti rentang atau data belum tersedia. Status pembatasan dari server tetap berlaku. Aplikasi tidak memindahkan penggunaan antarprofil, membeli kredit, atau melakukan reset otomatis.
+Persentase menunjukkan sisa kuota Codex untuk rentang 5 jam dan mingguan yang dikembalikan server. Jadwal reset memakai WIB. Tanda ? berarti rentang atau data belum tersedia. Status pembatasan dari server tetap berlaku. Aplikasi tidak memindahkan penggunaan antarprofil, membeli kredit, atau melakukan reset otomatis.
 
-Di **Super Terminal Rust**, lihat waktu reset otomatis di bawah setiap bilah kuota. Saat waktu itu lewat atau reset manual kedaluwarsa, aplikasi meminta data baru untuk akun tersebut. Buka **Bandingkan kuota** dengan **Ctrl+Shift+L** untuk melihat semua akun sekaligus.
+Di **Super Terminal Rust**, kuota, waktu reset, dan reset manual semua akun ada di **Akun**.
 
 Jika akun Plus punya reset manual, panel akun menampilkan jumlahnya dan waktu kedaluwarsa terdekat jika tersedia. **Bisa reset** berarti salah satu kuota tersisa di bawah 80%, atau di bawah 100% dalam 48 jam terakhir sebelum reset kedaluwarsa. **Reset tersimpan** berarti aplikasi belum bisa memastikan syarat itu terpenuhi. Ketik `/usage` di tab Codex akun tersebut untuk memeriksa dan mengonfirmasi pemakaian sesuai [panduan reset OpenAI](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex). Melihat panel tidak memakai jatah reset.
 

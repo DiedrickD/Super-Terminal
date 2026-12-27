@@ -2,8 +2,13 @@
 const api=window.desktop;
 const $=sel=>document.querySelector(sel);
 const dialog=$('dialog'), pop=$('#popover');
-let state, edge=false, fontSize=14, noteTimer, dialogKey;
-const panes=new Map(), lastTab=new Map();
+const providers={
+  codex:{name:'Codex',icon:'square-terminal'},
+  claude:{name:'Claude Code',icon:'code-xml'},
+  antigravity:{name:'Antigravity',icon:'orbit'}
+};
+let state, init={}, edge=false, view='home', activeTab='', fontSize=14, noteTimer, dialogKey;
+const panes=new Map();
 const dateOptions={timeZone:'Asia/Jakarta'};
 const shortDate=new Intl.DateTimeFormat('id-ID',{...dateOptions,day:'numeric',month:'short'});
 const longDate=new Intl.DateTimeFormat('id-ID',{...dateOptions,day:'numeric',month:'short',year:'numeric'});
@@ -12,10 +17,10 @@ const timeOfDay=new Intl.DateTimeFormat('id-ID',{
   hour:'2-digit',minute:'2-digit',hourCycle:'h23',...dateOptions
 });
 const clock=ms=>timeOfDay.format(ms).replace('.',':');
-const current=()=>state?.profiles.find(p=>p.id===state.active);
-const selected=()=>panes.get(lastTab.get(state?.active));
+const account=id=>state.accounts.find(p=>p.id===id);
+const selected=()=>panes.get(activeTab);
 const forProfile=id=>[...panes.values()].filter(x=>x.profile===id);
-const fire=fn=>(...args)=>Promise.resolve().then(()=>fn(...args)).catch(e=>notice(e.message));
+const fire=fn=>(...args)=>Promise.resolve().then(()=>fn(...args)).catch(failed);
 function el(tag,cls='',txt) {
   const node=document.createElement(tag);
   if (cls) node.className=cls;
@@ -40,32 +45,50 @@ function button(text,icon,fn,cls='btn') {
 function hint(node,title) {
   node.title=title;node.setAttribute('aria-label',title);return node;
 }
-function notice(message) {
+/** Dialogs cover everything else, so menus and messages move inside while one is open. */
+const topmost=node=>{const home=dialog.open?dialog:document.body;if(node.parentNode!==home)home.append(node);};
+function notice(message,action,keep) {
   const box=$('#notice');
-  box.textContent=message;
+  const close=()=>{box.hidden=true;};
+  topmost(box);
+  box.replaceChildren(message,...(action?[action]:[]),...(keep?[hint(button('','x',close,'icon'),'Tutup pesan')]:[]));
   box.hidden=false;
   clearTimeout(noteTimer);
-  noteTimer=setTimeout(()=>box.hidden=true,4800);
+  if(!keep)noteTimer=setTimeout(close,4800);
 }
+const failed=e=>notice(e.message,null,true);
 function focusTerminal() {
-  if (!dialog.open && pop.hidden && selected()?.ready) selected().term.focus();
+  if (view==='terminal' && !dialog.open && pop.hidden && selected()?.ready) selected().term.focus();
 }
+let popFrom=null;
 function popup(anchor,entries) {
+  popFrom=anchor;
   pop.replaceChildren();
   for(const [title,icon,fn,cls] of entries.filter(Boolean)) {
     pop.append(button(title,icon,()=>{pop.hidden=true;return fn();},cls||''));
   }
+  topmost(pop);
   pop.hidden=false;
   const r=anchor.getBoundingClientRect();
   pop.style.left=Math.min(r.left,innerWidth-pop.offsetWidth-10)+'px';
   pop.style.top=Math.max(8,Math.min(r.bottom+4,innerHeight-pop.offsetHeight-10))+'px';
   pop.firstElementChild?.focus({preventScroll:true});
 }
+pop.onkeydown=e=>{
+  const step={ArrowDown:1,ArrowUp:-1}[e.key];
+  if(!step)return;
+  e.preventDefault();
+  const list=[...pop.children],i=list.indexOf(document.activeElement);
+  list[(i+step+list.length)%list.length]?.focus();
+};
 document.addEventListener('pointerdown',e=>{if(!pop.contains(e.target))pop.hidden=true;});
 document.addEventListener('focusin',e=>{if(!pop.contains(e.target)) pop.hidden=true;});
+let turn=0;
 function modal(title,{key='',ok='Tutup',submit,cancel,negative=false}={}) {
   dialogKey=key;
+  const mine=++turn;
   dialog.dataset.view=key;
+  $('#form').scrollTop=0;
   $('#heading').textContent=title;
   const body=$('#body');
   body.replaceChildren();
@@ -74,7 +97,7 @@ function modal(title,{key='',ok='Tutup',submit,cancel,negative=false}={}) {
   buttons.replaceChildren();
   const dismiss=fire(async()=>{
     if (cancel) await cancel();
-    if (dialogKey===key) dialog.close();
+    if (turn===mine) dialog.close();
   });
   $('#dismiss').onclick=dismiss;
   dialog.oncancel=e=>{e.preventDefault();dismiss();};
@@ -87,16 +110,25 @@ function modal(title,{key='',ok='Tutup',submit,cancel,negative=false}={}) {
     b.disabled=true;
     try {
       if (submit) await submit();
-      if (dialogKey===key) dialog.close();
+      if (turn===mine) dialog.close();
     } catch(e) {
+      // The answer can arrive after this dialog was closed or replaced.
+      if(turn!==mine||!dialog.open)return failed(e);
       $('#form-error').textContent=e.message;
       $('#form-error').hidden=false;
     } finally {b.disabled=false;}
   };
   if (!dialog.open) dialog.showModal();
+  (negative?buttons.firstElementChild:b).focus();
   return body;
 }
-dialog.onclose=()=>{if (!dialog.open) {dialogKey='';focusTerminal();}};
+dialog.onclose=()=>{
+  if (dialog.open) return;
+  dialogKey='';
+  pop.hidden=true;
+  topmost(pop);topmost($('#notice'));
+  focusTerminal();
+};
 function paragraph(parent,text) {parent.append(el('p','',text));}
 function field(parent,id,caption,value,type='text') {
   const label=el('label','',caption),input=el('input');
@@ -105,354 +137,124 @@ function field(parent,id,caption,value,type='text') {
   input.type=type;
   input.value=value;
   input.autocomplete='off';
-  if(type==='text') input.maxLength=36;
+  if(type==='text') input.maxLength=60;
   parent.append(label,input);
   return input;
 }
-function login(p) {
-  if (p && forProfile(p.id).some(t=>!t.exited)) return notice('Tutup tab akun ini untuk login ulang.');
-  if (state.login) return waiting();
-  const body=modal(p?'Masuk ke '+p.name:'Tambah akun Plus',{
-    key:'login',ok:'Masuk dengan ChatGPT',submit:()=>api.login({id:p?.id,name:input?.value,privateWindow:!!box.checked})
-  });
-  paragraph(body,'Pilih akun ChatGPT Plus di browser. Sesi tersimpan di komputer ini setelah verifikasi OpenAI selesai.');
-  if (p?.id==='default') paragraph(body,'Profil ini juga dipakai oleh Codex utama di komputer Anda.');
-  const input=p?null:field(body,'nickname','Nama profil (opsional)','');
-  if (input) {input.placeholder='Contoh: Pribadi';input.focus();}
-  const box=el('input');
-  box.type='checkbox';
-  box.checked=edge;
-  if (edge) {
-    const label=el('label','checkbox');
-    label.append(box,'Buka di Edge InPrivate untuk memilih akun lain');
-    body.append(label);
+function mark(kind) {
+  const node=el('span','mark '+kind);
+  node.setAttribute('aria-hidden','true');
+  if(kind==='done'||kind==='chat')node.append(svg(kind==='done'?'check':'minus'));
+  return node;
+}
+function two(title,...sub) {
+  const node=el('span','two');
+  const small=el('small');
+  small.append(...sub);
+  node.append(el('span','',title),small);
+  return node;
+}
+function choice(caption,options,value,wide) {
+  const label=el('label','field'+(wide?' wide':''),caption),select=el('select');
+  for(const [id,text] of options)select.add(new Option(text,id));
+  select.value=value;
+  if(select.selectedIndex<0)select.selectedIndex=0;
+  label.append(select);
+  return {label,select};
+}
+function check(parent,caption,note,value) {
+  const label=el('label','check'),input=el('input'),text=el('span','',caption);
+  input.type='checkbox';
+  input.checked=value;
+  if(note)text.append(el('small','',note));
+  label.append(input,text);
+  parent.append(label);
+  return input;
+}
+function ago(at) {
+  const min=Math.floor((Date.now()-at)/60000);
+  if(min<1)return 'baru saja';
+  if(min<60)return min+' mnt';
+  if(min<1440)return Math.floor(min/60)+' jam';
+  return min<10080?Math.floor(min/1440)+' hari':date(at);
+}
+const shortPath=path=>path.split(/[\\/]/).filter(Boolean).slice(-2).join('\\');
+
+// "Utama" says nothing in a list that mixes every provider.
+const accountName=p=>p.name==='Utama'?providers[p.provider].name:p.name;
+function accountLabel(p) {
+  const name=accountName(p),provider=providers[p.provider].name;
+  return name+(name===provider?'':' · '+provider)+(p.email?' · '+p.email:'')+
+    (p.status==='signedOut'?' (belum masuk)':'');
+}
+const usable=()=>state.accounts.filter(p=>!p.draft&&!p.removing&&!['missing','signedOut'].includes(p.status)&&!(p.status==='checking'&&!p.email));
+const modelNames={claude:()=>['opus','sonnet','haiku','fable'],codex:p=>p?.models||[],antigravity:()=>[]};
+/** The last model used with this account, unless Codex no longer offers it. */
+function modelOf(id) {
+  const name=state.models[id]||'',p=account(id);
+  return p?.provider==='codex'&&p.models?.length&&!p.models.includes(name)?'':name;
+}
+/** Account and model, side by side. The same control is used wherever an agent is chosen. */
+function picker(parent,{accounts=usable(),value,model,change=()=>{}}={}) {
+  const box=el('div','picker');
+  const who=choice('Akun',accounts.map(p=>[p.id,p.id?accountLabel(p):p.name]),value);
+  const slot=el('div');
+  let models,typed;
+  function draw(current) {
+    const provider=account(who.select.value)?.provider;
+    slot.hidden=!provider;
+    if(!provider)return slot.replaceChildren();
+    const names=[...modelNames[provider](account(who.select.value))];
+    current??=modelOf(who.select.value);
+    if(current&&!names.includes(current))names.push(current);
+    models=choice('Model',[['','Bawaan'],...names.map(n=>[n,n]),['?','Nama lain…']],current);
+    typed=el('input');
+    typed.type='text';typed.maxLength=60;typed.placeholder='Nama model';typed.hidden=true;
+    typed.setAttribute('aria-label','Nama model');
+    models.label.append(typed);
+    models.select.onchange=()=>{
+      typed.hidden=models.select.value!=='?';
+      if(!typed.hidden)typed.focus();
+      change();
+    };
+    typed.oninput=()=>change();
+    slot.replaceChildren(models.label);
   }
-  paragraph(body,'Masukkan kata sandi dan OTP hanya di halaman resmi OpenAI.');
+  who.select.onchange=()=>{draw();change();};
+  draw(model);
+  box.append(who.label,slot);
+  parent.append(box);
+  return {account:()=>who.select.value,model:()=>slot.hidden?'':models.select.value==='?'?typed.value.trim():models.select.value};
 }
-function waiting() {
-  if (!state.login || (dialog.open && dialogKey==='waiting')) return;
-  const body=modal('Menunggu login',{key:'waiting',ok:'Lanjut di terminal'});
-  paragraph(body,'Selesaikan login untuk '+state.login.name+' di browser. Akun akan terbuka otomatis setelah terhubung.');
-  const id=state.login.id;
-  if(state.login.draft) paragraph(body,'Jika login dibatalkan, profil sementara ini akan hilang dari daftar.');
-  const stop=button('Batalkan login','x',async()=>{
-    stop.disabled=true;
-    try{await api.cancel(id);}
-    finally{stop.disabled=false;}
-  });
-  body.append(stop);
-}
-function edit(p) {
-  const body=modal('Pengaturan akun',{key:'edit',ok:'Simpan',submit:()=>api.edit({id:p.id,name:input.value,date:manual?.value || ''})});
-  if (p.email) paragraph(body,p.email);
-  const input=field(body,'nickname','Nama profil',p.name);
-  input.required=true;
-  input.focus();input.select();
-  const manual=field(body,'period','Tanggal akhir periode manual (opsional)',p.manualDate,'date');
-  paragraph(body,p.period ?
-    'Sesi Codex mencatat akhir periode pada '+date(p.period,true)+' pukul '+clock(p.period)+' WIB. Kosongkan tanggal manual agar aplikasi mengikuti sesi.' :
-    'Tanggal otomatis tidak tersedia. Anda bisa mengisi tanggal dari pengaturan tagihan ChatGPT.');
-  if (p.id==='default') paragraph(body,'Profil ini mengikuti sesi Codex utama di Windows.');
-  else body.append(button('Keluarkan akun','log-out',()=>remove(p),'btn danger'));
-}
-function remove(p) {
-  p=state.profiles.find(row=>row.id===p.id);
-  if(!p||p.id==='default'||p.removing)return;
-  const pending=state.login?.id===p.id;
-  const count=p.running;
-  const body=modal(p.draft?'Batalkan login '+p.name+'?':'Keluarkan '+p.name+'?',{
-    key:'remove',ok:p.draft?'Batalkan login':count?'Tutup dan keluarkan':'Keluarkan',negative:true,submit:async()=>{
-      await api.remove({id:p.id,closeTabs:count>0});
-      for(const tab of forProfile(p.id)) dispose(tab);
-      notice(p.name+' telah dikeluarkan dari Super Terminal Rust.');
-    }});
-  if(pending)paragraph(body,'Login di browser akan dibatalkan. Profil ini akan hilang dari daftar.');
-  if(count)body.append(el('p','warning',count+' terminal pada akun ini akan ditutup. Simpan pekerjaan di tab tersebut sebelum melanjutkan.'));
-  if(!p.draft)paragraph(body,'Sesi Codex akun ini akan berakhir di komputer ini. Riwayat lokal, akun ChatGPT, dan profil lain tetap tersimpan.');
-  $('#buttons button')?.focus();
-}
-function links(type) {
-  const body=modal(type==='billing'?'Langganan ChatGPT':'Penggunaan Codex',{
-    key:'external',ok:'Buka di browser',submit:()=>api[type]()
-  });
-  paragraph(body,'Browser menggunakan akun yang masuk di chatgpt.com. Periksa bahwa emailnya cocok dengan '+(current().email||current().name)+'.');
-  if (type==='billing') paragraph(body,'Lihat Settings → Billing untuk memeriksa perpanjangan atau pembatalan. Akhir periode yang tercatat di Codex dapat berubah setelah pembayaran.');
-}
-function help() {
-  const body=modal('Super Terminal');
-  paragraph(body,'Pilih akun untuk melihat kuota. Tab yang sudah dibuka tetap berjalan saat Anda berpindah akun. Tutup tab untuk membebaskan RAM. Login dan riwayat tetap tersimpan.');
-  paragraph(body,'Selesai berarti respons Codex sudah siap. Anda bisa mengirim pesan berikutnya di tab yang sama. Jika muncul Menunggu, buka tab untuk menjawab pertanyaan Codex.');
-  paragraph(body,'Codex hemat melewati alat MCP lokal opsional. Pilih Codex lengkap di menu terminal untuk memuat semua alat.');
-  paragraph(body,'Tombol + memulai sesi baru sesuai tab aktif. Klik panah di samping + untuk memilih terminal, masuk ke akun Google atau Claude, atau melanjutkan sesi terakhir.');
-  paragraph(body,'Panel kiri menampilkan kuota Codex dalam WIB. Antigravity dan Claude Code memakai login dan izin masing-masing. Ketik /usage di tabnya untuk melihat pemakaian.');
-  paragraph(body,'Waktu di bawah setiap bilah menunjukkan reset otomatis. “Bisa reset” berarti akun diperkirakan sudah bisa memakai reset yang tersimpan. Ketik /usage di tab Codex akun itu untuk memeriksa dan mengonfirmasi reset manual.');
-  const keys=[
-    ['Notulis','Ctrl + Shift + N'],
-    ['Terminal baru','Ctrl + Shift + T'],...agents.map(a=>['Buka '+a.name,shortcut(a)]),
-    ['Buka PowerShell','Ctrl + Shift + P'],
-    ['Tampilkan panel akun','Ctrl + Shift + B'],['Pilih akun','Alt + 1 … 9'],
-    ['Bandingkan kuota','Ctrl + Shift + L'],['Tab berikutnya','Ctrl + Tab'],['Salin / tempel','Ctrl + Shift + C / V'],
-    ['Ubah ukuran tulisan','Ctrl + − / +'],['Tutup tab','Ctrl + Shift + W']
-  ];
-  for (const [label,key] of keys) {
-    const line=el('div','line',label);
-    line.append(el('kbd','',key));body.append(line);
-  }
-}
-function permission() {
-  const body=modal('Akses penuh');
-  paragraph(body,'Codex dapat menjalankan perintah, mengakses jaringan, serta membaca, mengubah, dan menghapus file tanpa konfirmasi tambahan.');
-  paragraph(body,'Akses mengikuti hak pengguna Windows saat ini. Semua profil memakai pengguna Windows yang sama. Buka hanya proyek dan instruksi yang Anda percaya.');
-}
-function severity(w) {return !w?'unknown':w.remaining<=10?'critical':w.remaining<=25?'low':'';}
-function percent(w) {return w ? w.remaining.toLocaleString('id-ID',{maximumFractionDigits:1})+'%' : '—';}
-const expiryGraceMs=48*60*60*1000;
-const freshnessMs=5*60*1000;
-function manualReset(p,now) {
-  const {count,expiresAt}=p.limits?.resets||{};
-  if(p.status!=='ready'||p.plan!=='plus'||p.error||!p.checked||now>=p.checked+freshnessMs||
-    !Number.isSafeInteger(count)||count<0||(expiresAt&&expiresAt<=now))return null;
-  // Only an estimate for Plus. The official usage screen confirms redemption.
-  const threshold=expiresAt && expiresAt-now<=expiryGraceMs?100:80;
-  const usable=count>0 && [p.limits.five,p.limits.week].some(w=>
-    w && (!w.reset||w.reset>now) && Number.isFinite(w.remaining) && w.remaining<threshold);
-  return {count,usable,expiresAt};
-}
-function resetLine(info,compact=false) {
-  if(!info || !info.count)return el('span','reset-none',info?'Tidak ada':'—');
-  const {count,usable,expiresAt}=info;
-  const line=el('span','manual-reset'+(usable?' usable':''));
-  if(compact) {
-    line.append(usable?'Bisa reset':'Tersimpan',el('small','',count+' reset'+(expiresAt?' · '+date(expiresAt):'')));
-  } else {
-    line.append(svg('list-restart'),usable?'Bisa reset ('+count+')':count+' reset tersimpan');
-    if(expiresAt)line.append(el('small','',(count>1?'Terdekat ':'Hingga ')+date(expiresAt)+' '+clock(expiresAt)));
-  }
-  line.title=count+' reset tersimpan.'+(expiresAt?' Kedaluwarsa terdekat '+date(expiresAt,true)+' pukul '+clock(expiresAt)+' WIB.':'')+
-    (usable?' Akun ini diperkirakan bisa memakai reset sekarang.':'')+' Periksa melalui /usage di tab Codex akun ini.';
-  return line;
-}
-function scheduledReset(w,now) {
-  if(!w?.reset)return '—';
-  if(w.reset<=now)return 'Menunggu data';
-  return date(w.reset)+' '+clock(w.reset);
-}
-function meter(label,w,now) {
-  const m=el('span','meter '+severity(w));
-  const cap=el('span','quota-caption',label);
-  cap.append(el('strong','',percent(w)));
-  const track=el('span','track'),fill=el('span','fill');
-  fill.style.width=(w?.remaining||0)+'%';
-  track.append(fill);
-  m.append(cap,track);
-  m.title=w?'Waktu reset belum tersedia':'Kuota belum tersedia';
-  if(w?.reset){
-    const future=w.reset>now;
-    m.title=future?'Reset otomatis '+date(w.reset,true)+' pukul '+clock(w.reset)+' WIB':'Menunggu data kuota terbaru';
-    const at=el('span','reset',(future?'Reset ':'')+scheduledReset(w,now));
-    at.setAttribute('aria-label',m.title);
-    m.append(at);
-  }
-  return m;
-}
-function profileCard(p,index,now) {
-  const active=state.active===p.id;
-  const pending=state.login?.id===p.id;
-  const card=el('section','profile'+(active?' selected':''));
-  card.dataset.id=p.id;
-  if(p.busy) card.dataset.busy='';
-  const select=button('','',()=>p.draft?waiting():switchTo(p.id),'select');
-  select.disabled=p.removing;
-  select.setAttribute('aria-pressed',String(active));
-  select.title=p.name+(index<9?' · Alt+'+(index+1):'');
-  const person=el('span','person');
-  const initials=p.name.split(/\s+/).slice(0,2).map(w=>Array.from(w)[0]).join('').toUpperCase();
-  const av=el('span','avatar',initials);
-  av.append(svg('check'));
-  const text=el('span','person-text'),row=el('span','name-row');
-  row.append(el('span','name',p.name));
-  if(p.plan==='plus') row.append(el('span','plan','Plus'));
-  const email=el('span','email',p.email || (pending?'Menunggu login di browser':p.busy?'Memeriksa akun…':p.id==='default'?'Codex utama':'Belum terhubung'));
-  email.title=email.textContent;
-  text.append(row,email);person.append(av,text);select.append(person);
-  const more=hint(button('','ellipsis',()=>popup(more,[
-    !p.draft && ['Pengaturan akun','settings-2',()=>edit(p)],
-    p.status!=='missing' && !p.busy && ['Perbarui kuota','refresh-cw',()=>api.refresh(p.id)],
-    p.status==='signedOut' && !p.busy && ['Login ulang','log-in',()=>login(p)],
-    p.id!=='default' && !p.removing && ['Keluarkan akun','log-out',()=>remove(p),'danger']
-  ]),'icon ctrl'),'Menu '+p.name);
-  more.disabled=p.removing;
-  card.append(select,more);
-  row.append(liveStatus(p));
-  let msg='',action='',fn;
-  if(p.removing){
-    msg='Mengeluarkan akun…';
-  }else if(pending){
-    action='Lihat login';fn=waiting;
-  }else if(p.status==='ready') {
-    const meters=el('span','meters');
-    meters.append(meter('5 jam',p.limits?.five,now),meter('Mingguan',p.limits?.week,now));
-    const manual=!!p.manualDate;
-    const ms=manual?Date.parse(p.manualDate):p.period;
-    select.title+=' · '+(p.checked?'Dicek '+clock(p.checked)+' WIB':'Memeriksa kuota')+' · Akhir periode '+(ms?date(ms,true):'belum tersedia');
-    select.append(meters);
-    const reset=manualReset(p,now);
-    if(reset?.count)select.append(resetLine(reset));
-    if (p.limits?.blocked) msg='Kuota reguler dibatasi OpenAI';
-    else if (ms && ms < Date.now() && !manual) msg='Periksa tanggal tagihan';
-  } else if (p.status==='signedOut') {
-    card.classList.add('signed-out');
-    email.textContent=p.busy?'Memeriksa akun…':'Belum masuk';
-    email.title=email.textContent;
-    action='Masuk';fn=()=>login(p);
-  } else if (p.status==='other') {
-    msg='Akun ini tidak terdeteksi sebagai ChatGPT Plus.';
-    if (p.id!=='default') {action='Ganti login';fn=()=>login(p);}
-  } else if (p.status==='missing') {
-    msg='Pasang Codex CLI untuk memakai akun ChatGPT.';
-  } else if (p.status==='offline') {action='Coba lagi';fn=()=>api.refresh(p.id);}
-  if (msg) select.append(el('span','note',msg));
-  if (p.error) select.append(el('span','note',p.checked?'Refresh gagal. Data terakhir ditampilkan.':p.error));
-  if (fn) {
-    const extra=el('div','extra'),act=button(action,'',fn);
-    act.disabled=p.busy && !pending;
-    extra.append(act); card.append(extra);
-  }
-  return card;
-}
-let resetTimer;
-$('#refresh').before(hint(el('span','reset-zone','WIB'),'Jadwal reset dalam Waktu Indonesia Barat'));
-function resetDeadlines(p) {
-  const {five,week,resets}=p.limits||{};
-  return [five?.reset,week?.reset,resets?.expiresAt];
-}
-function updateResets(since) {
-  const now=Date.now();
-  // A deadline invalidates the snapshot. Only a new read can confirm the balance.
-  for(const p of state.profiles) {
-    if(p.status!=='ready'||p.busy||p.error)continue;
-    if(resetDeadlines(p).some(t=>t>since && t<=now))api.refresh(p.id).catch(e=>notice(e.message));
-  }
-  drawAccounts(now);
-}
-function badgeKey(id) {
-  return forProfile(id).map(t=>t.activity||'open').join('/');
-}
-function refreshBadge(card,id) {
-  const key=badgeKey(id);
-  if(card.badgeKey===key)return;
-  card.badgeKey=key;
-  card.querySelector('.live').replaceWith(liveStatus({id}));
-}
-function drawAccounts(now=Date.now()) {
-  let next=Infinity;
-  const list=$('#accounts');
-  const before=document.activeElement, id=before.closest('.profile')?.dataset.id;
-  const ids=new Set(state.profiles.map(p=>p.id));
-  for(const card of [...list.children])if(!ids.has(card.dataset.id))card.remove();
-  state.profiles.forEach((p,index)=>{
-    // Invalidate only the cards whose displayed time or eligibility changes.
-    const resets=p.limits?.resets;
-    const changes=resetDeadlines(p);
-    if(resets)changes.push(resets.expiresAt-expiryGraceMs,p.checked+freshnessMs);
-    const change=Math.min(...changes.filter(t=>t>now));
-    next=Math.min(next,change);
-    const key=JSON.stringify([p,state.login?.id===p.id,index,change]);
-    const old=list.children[index];
-    if(old?.renderKey===key) {
-      refreshBadge(old,p.id);
-      const active=p.id===state.active;
-      if(old.classList.contains('selected')!==active) {
-        old.classList.toggle('selected',active);
-        old.querySelector('.select').setAttribute('aria-pressed',String(active));
-      }
-      return;
-    }
-    const card=profileCard(p,index,now);
-    card.renderKey=key;
-    card.badgeKey=badgeKey(p.id);
-    if(old)old.replaceWith(card);else list.append(card);
-  });
-  clearTimeout(resetTimer);
-  if(next<Infinity)resetTimer=setTimeout(()=>updateResets(now),Math.max(1,Math.min(next-Date.now(),2147483647)));
-  if(id && !before.isConnected) {
-    const card=Array.from(list.children).find(c=>c.dataset.id===id);
-    card?.querySelector(before.classList.contains('ctrl')?'.ctrl':'.select')?.focus({preventScroll:true});
-  }
-  const busy=state.profiles.some(p=>p.busy&&state.login?.id!==p.id);
-  $('#count').textContent=state.profiles.length;
-  const total=state.profiles.reduce((n,p)=>n+p.running,0);
-  $('#sync span').textContent=total?total+' terminal terbuka':'Tidak ada terminal terbuka';
-  $('#sync').title='Terminal di jendela Rust ini. Kuota diperbarui otomatis setiap 3 menit.';
-  $('#sync').classList.toggle('on',total>0);
-  $('#refresh').classList.toggle('busy',busy);
-  $('#refresh').disabled=busy||current().status==='missing';
-  const add=$('#add'),label=state.login?'Lihat login':'Tambah akun';
-  if(add.textContent!==label)add.replaceChildren(svg(state.login?'log-in':'plus'),label);
-  if(dialog.open && dialogKey==='compare') drawComparison(now);
-}
-function compare() {
-  modal('Bandingkan kuota',{key:'compare'});
-  drawComparison();
-}
-for(const id of ['usage','billing']){
-  const item=$('#'+id);
-  hint(item,item.textContent.trim());
-}
-function drawComparison(now=Date.now()) {
-  const body=$('#body');
-  const focus=document.activeElement.dataset.account;
-  const row=el('div','compare-row compare-label');
-  for(const name of ['Akun','Sisa 5 jam','Sisa mingguan','Reset manual','Akhir periode','']) row.append(el('span','',name));
-  body.replaceChildren(row);
-  for(const p of state.profiles) {
-    const active=p.id===state.active;
-    const b=button('','',async()=>{
-      dialog.close();await switchTo(p.id);
-    },'compare-row'+(active?' is-active':''));
-    b.dataset.account=p.id;
-    b.title=p.email||p.name;
-    const name=el('strong','',p.name);
-    const status=p.status==='signedOut'?'Perlu login':p.status==='other'?'Paket lain':p.error?'Refresh gagal':p.busy?'Memeriksa…':
-      p.limits?.blocked?'Dibatasi OpenAI':p.checked?'Dicek '+clock(p.checked)+' WIB':'Belum dicek';
-    name.append(el('small',p.error?'danger':'',status),liveStatus(p));
-    b.append(name);
-    for(const w of [p.limits?.five,p.limits?.week]){
-      const item=el('span','meter '+severity(w),percent(w));
-      item.append(el('small','',scheduledReset(w,now)));
-      b.append(item);
-    }
-    b.append(resetLine(manualReset(p,now),true));
-    const end=p.manualDate?Date.parse(p.manualDate):p.period;
-    const period=el('span','',end?date(end,true):'—');
-    if (p.manualDate)period.append(el('small','','Manual'));
-    b.append(period,svg(active?'check':'arrow-right'));
-    body.append(b);
-    if (p.id===focus) b.focus({preventScroll:true});
-  }
-  paragraph(body,'Pilih baris untuk pindah akun. Jadwal reset otomatis memakai WIB. Tanda — berarti data belum tersedia.');
-  paragraph(body,'“Bisa reset” adalah perkiraan. Ketik /usage di tab Codex akun tersebut untuk memeriksa dan mengonfirmasi reset manual.');
-}
-function drawStatus() {
-  const p=current(),tab=selected();
-  $('.led').className='led '+(p.error?'warn':p.running?'on':'');
-  $('#identity').textContent=p.name;
-  const pwd=tab?.dir||state.folder;
-  $('#pwd').textContent=pwd;
-  $('#pwd').title=pwd;
-  $('#folder span').textContent=state.folder.split(/[\\/]/).filter(Boolean).pop()||state.folder;
-  $('#folder').title='Folder terminal baru · '+state.folder;
-  const cap=$('#capacity');
-  if (updateLauncher(p,tab,state.version) && p.limits) {
-    if(p.checked)cap.append(el('span','', 'Dicek '+clock(p.checked)+' WIB'));
-    const end=p.manualDate?Date.parse(p.manualDate):p.period;
-    if(end)cap.append(el('span','', 'Akhir periode '+date(end,true)));
-    cap.title=p.error?'Data lama. Refresh gagal.':'Sisa kuota '+p.name;
-    if (p.error) cap.append(svg('triangle-alert'));
-  }
-}
-async function switchTo(id) {
-  if(state.profiles.find(p=>p.id===id)?.draft)return waiting();
-  if (id!==state.active) await api.choose(id);
-  focusTerminal();
+
+function settings(suggest) {
+  const body=modal('Pengaturan',{key:'settings',ok:'Simpan',submit:()=>api.configure({
+    writer:pick.account(),model:pick.model(),alerts:alerts.checked,blockedSince:since.value,tools:tools.checked,motion:motion.checked
+  })});
+  const recap=el('section');
+  recap.append(el('h3','','Penulis rekap'));
+  const writers=[{id:'',name:'Mati'},...state.accounts.filter(p=>p.provider!=='antigravity'&&(usable().includes(p)||p.id===state.writer))];
+  const fits=p=>p.status==='ready'&&p.provider!=='antigravity';
+  const suggested=suggest===true&&(usable().find(p=>fits(p)&&p.provider==='claude')||usable().find(fits));
+  const pick=picker(recap,{accounts:writers,value:state.writer||suggested?.id||'',model:state.writer?state.writerModel:suggested?.provider==='claude'?'haiku':''});
+  recap.append(el('p','note','Akun ini membaca potongan percakapan 14 hari terakhir dari semua agen, lalu menulis judul, proyek, dan posisinya. Memakai sedikit kuota akun tersebut. Kata sandi dan token disamarkan sebisanya.'));
+  if(work.error)recap.append(el('p','note warn',work.error+' Simpan untuk mencoba lagi.'));
+  const general=el('section');
+  const alerts=check(general,'Notifikasi Windows','Saat agen selesai, terblokir, butuh kamu, atau gagal. Pekerjaan yang terblokir diingatkan lagi tiap 4 jam.',state.alerts);
+  const since=field(general,'blocked-since','Blocker mulai tanggal',state.blockedSince,'date');
+  general.append(el('p','note','Pekerjaan yang terakhir aktif sebelum tanggal ini tidak dihitung terblokir. Kosongkan untuk menghitung semuanya.'));
+  const tools=check(general,'Muat semua alat MCP di Codex','Lebih lambat dibuka dan memakai lebih banyak memori.',state.tools);
+  const motion=check(general,'Animasi lubang hitam','Melambat saat jendela tidak dipakai, berhenti saat jendela diminimalkan.',state.motion);
+  const size=el('div','size','Ukuran tulisan terminal'),output=el('output','',fontSize);
+  const step=n=>()=>{zoom(n);output.textContent=fontSize;};
+  size.append(el('span','push'),hint(button('','minus',step(-1),'icon'),'Perkecil'),output,hint(button('','plus',step(1),'icon'),'Perbesar'));
+  general.append(size);
+  const access=el('section');
+  access.append(el('h3','','Akses penuh selalu aktif'),el('p','note','Semua agen yang dibuka dari sini langsung bekerja tanpa meminta izin. Mereka bisa mengubah dan menghapus file, menjalankan perintah, dan memakai internet. Buka hanya folder yang kamu percaya.'));
+  const more=el('details'),keys=el('div','keys');
+  more.append(el('summary','','Pintasan keyboard'),keys);
+  for(const [name,key] of [['Lompat cepat','Ctrl+Shift+K'],['Pindah ke akun ke-1 sampai 9','Alt+1…9'],['Terminal baru di akun aktif','Ctrl+Shift+T'],['Terminal berikutnya','Ctrl+Tab'],['Semua pekerjaan','Ctrl+Shift+H'],['Riwayat','Ctrl+Shift+Y'],['Yang butuh kamu','Ctrl+Shift+J'],['Cari','Ctrl+Shift+F'],
+    ['Tutup terminal','Ctrl+Shift+W'],['Buka PowerShell','Ctrl+Shift+P'],
+    ['Salin / tempel','Ctrl+Shift+C / V'],['Sembunyikan panel kiri','Ctrl+Shift+B']])keys.append(el('span','',name),el('kbd','',key));
+  body.append(recap,general,access,more,el('p','note','Super Terminal '+init.app+(state.version?' · Codex '+state.version:'')));
 }

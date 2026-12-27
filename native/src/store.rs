@@ -1,12 +1,14 @@
+use crate::launcher::Provider;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     fs,
     io::Write,
     os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
 };
-use time::{Date, macros::format_description};
+use time::{Date, UtcOffset, macros::format_description};
 use uuid::Uuid;
 
 #[derive(Clone, Serialize, Deserialize, Default)]
@@ -16,18 +18,63 @@ pub struct Profile {
     pub name: String,
     pub manual_date: String,
     pub owner: String,
+    /// Empty for Codex profiles created before other providers were supported.
+    pub provider: String,
+    /// Codex profile that signs in with an API key or access token.
+    pub api: bool,
+}
+impl Profile {
+    pub fn provider(&self) -> Provider {
+        Provider::parse(&self.provider).unwrap_or(Provider::Codex)
+    }
 }
 
-#[derive(Clone, Serialize, Deserialize, Default)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// Selected Codex account. PowerShell uses it as well.
     pub active: String,
+    /// Selected Claude Code account.
+    pub claude: String,
+    /// Windows notifications for finished work and questions.
+    pub alerts: bool,
+    /// Work that was last active before this day is not reported as blocked.
+    pub blocked_since: String,
+    /// Account that writes recaps. Unset until the user decides, empty when off.
+    pub writer: Option<String>,
+    pub writer_model: String,
+    /// Load every MCP server in Codex instead of only the remote ones.
+    pub tools: bool,
+    pub motion: bool,
+    /// Selected account, and the model last used with each account.
+    pub last: String,
+    pub models: BTreeMap<String, String>,
     pub folder: PathBuf,
     pub profiles: Vec<Profile>,
 }
 
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            active: String::new(),
+            claude: String::new(),
+            alerts: true,
+            blocked_since: "2026-12-20".into(),
+            writer: None,
+            writer_model: String::new(),
+            tools: false,
+            motion: true,
+            last: String::new(),
+            models: BTreeMap::new(),
+            folder: PathBuf::new(),
+            profiles: vec![],
+        }
+    }
+}
+
 pub struct Store {
     pub base: PathBuf,
+    pub user: PathBuf,
     pub default_home: PathBuf,
     pub file: PathBuf,
     pub config: Config,
@@ -42,6 +89,15 @@ pub fn label(val: &str) -> String {
         .collect::<String>()
         .trim()
         .to_owned()
+}
+/// Start of a day on this computer, in milliseconds. An empty date means no limit.
+pub fn day_start(date: &str) -> u64 {
+    let Ok(day) = Date::parse(date, format_description!("[year]-[month]-[day]")) else {
+        return 0;
+    };
+    let start = day.midnight();
+    let zone = UtcOffset::local_offset_at(start.assume_utc()).unwrap_or(UtcOffset::UTC);
+    (start.assume_offset(zone).unix_timestamp().max(0) * 1000) as u64
 }
 pub fn valid_date(s: &str) -> bool {
     s.is_empty()
@@ -61,6 +117,13 @@ pub fn check_dir(p: &Path) -> Result<()> {
         Err(e) => return Err(e.into()),
     }
     Ok(())
+}
+/// A file that exists but cannot be read must never be replaced by an empty one.
+pub fn read_file(file: &Path) -> (Option<Vec<u8>>, bool) {
+    match fs::read(file) {
+        Ok(data) => (Some(data), false),
+        Err(e) => (None, e.kind() != std::io::ErrorKind::NotFound),
+    }
 }
 pub fn write_file(file: &Path, data: &impl Serialize) -> Result<()> {
     let temp = file.with_extension(format!("{}.tmp", Uuid::new_v4()));
@@ -85,10 +148,14 @@ impl Store {
     pub fn load(base: PathBuf, user: &Path) -> Result<Self> {
         check_dir(&base)?;
         fs::create_dir_all(&base)?;
-        let file = base.join("profiles-v2.json");
-        let old = base.join("profiles.json");
+        // Older versions keep their own file, so a running window is never affected.
+        let file = base.join("profiles-v3.json");
         let first = !file.try_exists()?;
-        let source = if first { &old } else { &file };
+        let legacy = [base.join("profiles-v2.json"), base.join("profiles.json")];
+        let source = legacy
+            .iter()
+            .find(|p| first && p.is_file())
+            .unwrap_or(&file);
         let mut config: Config = if source.try_exists()? {
             ensure!(
                 fs::symlink_metadata(source)?.file_attributes() & 0x400 == 0,
@@ -121,15 +188,45 @@ impl Store {
                 p.manual_date.clear()
             }
         }
-        if !ids.contains(&config.active) {
+        let owned = |id: &str, provider| {
+            config
+                .profiles
+                .iter()
+                .any(|p| p.id == id && p.provider() == provider)
+        };
+        let active = owned(&config.active, Provider::Codex);
+        let claude = owned(&config.claude, Provider::Claude);
+        if !active {
             config.active = "default".into()
+        }
+        if !claude {
+            config.claude = "claude".into()
         }
         if !config.folder.is_absolute() || !config.folder.is_dir() {
             config.folder = user.to_path_buf()
         }
+        if config.writer.is_none() {
+            // Keep the account chosen for summaries in earlier versions.
+            let old = fs::read(base.join("notulis.json")).ok();
+            let old: Option<serde_json::Value> = old.and_then(|d| serde_json::from_slice(&d).ok());
+            let id = old
+                .as_ref()
+                .and_then(|v| v["config"]["account"].as_str().or(v["account"].as_str()))
+                .filter(|id| *id == "claude" || config.profiles.iter().any(|p| p.id == *id));
+            if let Some(id) = id {
+                let claude = id == "claude"
+                    || config
+                        .profiles
+                        .iter()
+                        .any(|p| p.id == id && p.provider() == Provider::Claude);
+                config.writer = Some(id.into());
+                config.writer_model = if claude { "haiku" } else { "" }.into();
+            }
+        }
         let store = Self {
             config,
             base,
+            user: user.to_path_buf(),
             default_home: user.join(".codex"),
             file,
         };
@@ -145,12 +242,38 @@ impl Store {
         if id == "default" {
             return Ok(self.default_home.clone());
         }
+        if id == "claude" {
+            return Ok(self.user.join(".claude"));
+        }
+        if id == "antigravity" {
+            return Ok(self.user.join(".gemini"));
+        }
         ensure!(valid_id(id), "ID profil tidak valid.");
         let parent = self.base.join("profiles");
         check_dir(&parent)?;
         let home = parent.join(id);
         check_dir(&home)?;
         Ok(home)
+    }
+    pub fn provider(&self, id: &str) -> Result<Provider> {
+        if let Some(p) = Provider::ALL.into_iter().find(|p| p.builtin() == id) {
+            return Ok(p);
+        }
+        Ok(self.config.profiles[self.index(id)?].provider())
+    }
+    pub fn api(&self, id: &str) -> bool {
+        self.index(id).is_ok_and(|i| self.config.profiles[i].api)
+    }
+    /// Every account that can hold conversations, including the shared logins.
+    pub fn homes(&self) -> Vec<(Provider, String, PathBuf)> {
+        let extra = [Provider::Claude, Provider::Antigravity].map(|p| (p, p.builtin().to_owned()));
+        self.config
+            .profiles
+            .iter()
+            .map(|p| (p.provider(), p.id.clone()))
+            .chain(extra)
+            .filter_map(|(p, id)| self.home(&id).ok().map(|home| (p, id, home)))
+            .collect()
     }
     pub fn index(&self, id: &str) -> Result<usize> {
         self.config
@@ -197,6 +320,11 @@ pub mod tests {
     fn dates_and_labels() {
         assert!(valid_date("2028-02-29"));
         assert!(!valid_date("2027-02-29"));
+        let day = day_start("2026-12-20");
+        assert_eq!(day_start("2026-12-21") - day, 86_400_000);
+        let utc = 1_797_724_800_000u64; // 2026-12-20 00:00 UTC
+        assert!(day.abs_diff(utc) <= 14 * 3_600_000);
+        assert_eq!(day_start(""), 0);
         assert_eq!(label("  A\nk\u{202e}un  "), "Akun");
     }
     #[test]
@@ -216,5 +344,38 @@ pub mod tests {
         assert_eq!(reopened.config.active, "default");
         assert_eq!(reopened.config.profiles.len(), 1);
         assert_eq!(fs::read(legacy).unwrap(), before);
+    }
+    #[test]
+    fn earlier_rust_profiles_are_imported_without_changing_their_file() {
+        let d = Scratch::new();
+        let v2 = d.0.join("profiles-v2.json");
+        write_file(
+            &v2,
+            &serde_json::json!({"active":"default","profiles":[{"id":"default","name":"Kerja"}]}),
+        )
+        .unwrap();
+        let before = fs::read(&v2).unwrap();
+        let mut s = Store::load(d.0.clone(), &d.0).unwrap();
+        assert_eq!(s.config.profiles[0].name, "Kerja");
+        assert!(s.config.alerts);
+        assert_eq!(s.config.claude, "claude");
+        let id = Uuid::new_v4().to_string();
+        s.config.profiles.push(Profile {
+            id: id.clone(),
+            name: "Claude kerja".into(),
+            provider: "claude".into(),
+            ..Default::default()
+        });
+        s.config.claude = id.clone();
+        s.config.active = id.clone();
+        s.save().unwrap();
+        let s = Store::load(d.0.clone(), &d.0).unwrap();
+        assert_eq!(s.config.claude, id);
+        assert_eq!(s.config.active, "default");
+        assert_eq!(s.provider(&id).unwrap(), Provider::Claude);
+        assert_eq!(s.provider("antigravity").unwrap(), Provider::Antigravity);
+        assert!(s.provider("other").is_err());
+        assert_eq!(s.homes().len(), 4);
+        assert_eq!(fs::read(&v2).unwrap(), before);
     }
 }
