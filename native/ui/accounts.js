@@ -142,11 +142,12 @@ const expiryGraceMs=48*60*60*1000;
 const freshnessMs=5*60*1000;
 function manualReset(p,now) {
   const {count,expiresAt}=p.limits?.resets||{};
-  if(p.status!=='ready'||p.plan!=='plus'||p.error||!p.checked||now>=p.checked+freshnessMs||
+  if(p.status!=='ready'||p.provider!=='codex'||p.error||!p.checked||now>=p.checked+freshnessMs||
     !Number.isSafeInteger(count)||count<0||(expiresAt&&expiresAt<=now))return null;
-  // Only an estimate for Plus. The official usage screen confirms redemption.
+  // Only an estimate. The official usage screen confirms redemption. Plans other than these share just the weekly limit.
+  const covered=p.plan==='plus'?[p.limits.five,p.limits.week]:[p.limits.week];
   const threshold=expiresAt && expiresAt-now<=expiryGraceMs?100:80;
-  const usable=count>0 && [p.limits.five,p.limits.week].some(w=>
+  const usable=count>0 && covered.some(w=>
     w && (!w.reset||w.reset>now) && Number.isFinite(w.remaining) && w.remaining<threshold);
   return {count,usable,expiresAt};
 }
@@ -185,9 +186,16 @@ function spawn(id=state.last) {
   choose(p.id);
   return openTab({kind:'agent',account:p.id,model:modelOf(p.id),...takeProof()});
 }
+/** Redeeming stays in the official screens, because it spends something that cannot be returned. */
+async function redeem(p) {
+  await spawn(p.id);
+  notice('Di terminal '+accountName(p)+', ketik /usage lalu pilih Redeem reset.');
+}
 function accountMenu(p,anchor) {
+  const reset=manualReset(p,Date.now());
   popup(anchor,[
     ['Terminal baru dengan pilihan…','plus',()=>newTerminal(p.id)],
+    reset?.usable&&['Pakai reset ('+reset.count+' tersedia)…','rotate-cw',()=>redeem(p)],
     ['Perbarui kuota','refresh-cw',()=>api.refresh(p.id)],
     p.provider!=='antigravity'&&(p.id!=='claude')&&['Pengaturan akun','settings-2',()=>edit(p)],
     p.provider==='codex'&&['Penggunaan di web','arrow-up-right',()=>api.usage()],
@@ -230,7 +238,7 @@ function accountRow(p,n,now) {
     b.append(bar('5 jam',p.limits.five,now),bar('Minggu',p.limits.week,now));
     const reset=manualReset(p,now),end=p.manualDate?Date.parse(p.manualDate):p.period;
     if(end){lines.push('Periode sampai '+date(end));if(!blocked&&p.status==='ready')who.append(el('small','','s.d. '+date(end)));}
-    if(reset?.count){lines.push(reset.count+(reset.usable?' reset bisa dipakai sekarang':' reset tersimpan'));who.append(el('small',reset.usable?'usable':'','↻'+reset.count));}
+    if(reset?.count){lines.push(reset.count+(reset.usable?' reset bisa dipakai sekarang (klik kanan → Pakai reset)':' reset tersimpan, belum bisa dipakai')+(reset.expiresAt?', berlaku sampai '+date(reset.expiresAt)+' '+clock(reset.expiresAt):''));who.append(el('small','saved'+(reset.usable?' usable':''),'↻'+reset.count));}
   }
   b.setAttribute('aria-pressed',String(state.last===p.id));
   const resets=[['5 jam',p.limits?.five],['Mingguan',p.limits?.week]].filter(([,w])=>w?.reset).map(([k,w])=>k+' reset '+date(w.reset)+' '+clock(w.reset));

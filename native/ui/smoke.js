@@ -20,6 +20,7 @@ window.runSmokeTest=async testAgents=>{
     await delay(5); // Buttons run their action in a microtask.
   };
   const codex=()=>state.accounts.filter(p=>p.provider==='codex');
+  const kinds=()=>[...new Set([...document.querySelectorAll('#list .row:not(.alert)')].map(n=>n.classList[1]))].join();
   const headings=()=>[...document.querySelectorAll('#list h2')].map(n=>n.firstChild.textContent).join();
   try {
     await until('isolated accounts',()=>codex().length===2&&codex().every(p=>['signedOut','missing'].includes(p.status)&&!p.busy));
@@ -54,7 +55,8 @@ window.runSmokeTest=async testAgents=>{
       ...Array.from({length:9},(_,i)=>row('z'+i,'open'))]};
     loaded=true;
     drawWork();
-    must(headings()==='Butuh kamu,Berjalan,Belum selesai,Selesai','groups '+headings());
+    must(kinds()==='run,need,open,done','newest first '+kinds());
+    must(headings().startsWith('Hari ini,')&&headings().endsWith(','+date(Date.now()-5*86400000))&&[...document.querySelectorAll('.row')].at(-1).dataset.key==='claude:f','day headings '+headings());
     must($('.badge:not(.stuck)').textContent==='1','badge');
     rowOf('claude:c').ask='Izinkan debug Chrome';
     drawWork();
@@ -63,22 +65,27 @@ window.runSmokeTest=async testAgents=>{
     drawWork();
     Object.assign(rowOf('claude:c'),{status:'blocked',blocker:'Sesi Teleport habis',level:'tinggi'});
     drawWork();
-    must(headings().startsWith('Terblokir,')&&$('.badge.stuck').textContent==='1'&&$('#list .row.block .level')?.textContent==='Penting','blocked work is separate');
+    must($('.badge.stuck').textContent==='1'&&$('#list .row.block .level')?.textContent==='Penting','blocked work is separate');
     pick('claude:c');
     must($('#detail .btn.primary').textContent==='Sudah beres, lanjutkan','unblock button');
     pick('');
     Object.assign(rowOf('claude:c'),{status:'done',blocker:'',level:''});
     drawWork();
-    must(document.querySelectorAll('.row.open').length===6,'group limit');
-    await pressText($('#list'),'Tampilkan 5 lagi');
-    must(document.querySelectorAll('.row.open').length===11,'group expansion');
+    const few=work.rows;
+    work.rows=[...few,...Array.from({length:40},(_,i)=>row('y'+i,'open'))];
+    drawWork();
+    must(document.querySelectorAll('.row:not(.alert)').length===40,'list limit');
+    await pressText($('#list'),'Tampilkan 14 lagi');
+    must(document.querySelectorAll('.row:not(.alert)').length===54,'list expansion');
+    work.rows=few;
+    drawWork();
     await pressText($('#chips'),'Laporan');
     must(document.querySelectorAll('.row').length===1,'project filter');
     only='need';drawWork();
     must([...document.querySelectorAll('.row')].every(r=>r.classList.contains('need')),'waiting filter inside a project');
     await pressText($('#chips'),'Semua');
     $('#search').value='sapaan UNIK';$('#search').oninput({target:$('#search')});
-    must(headings()==='Obrolan','search');
+    must(kinds()==='chat','search');
     $('#search').value='';$('#search').oninput({target:$('#search')});
 
     step='recent, stopped and postponed work';
@@ -86,7 +93,7 @@ window.runSmokeTest=async testAgents=>{
     Object.assign(rowOf('claude:b'),{later:Date.now()});
     Object.assign(rowOf('claude:z0'),{stopped:Date.now()});
     drawWork();
-    must(headings()==='Butuh kamu,Berjalan,Lanjut nanti,Dihentikan,Baru dikerjakan,Belum selesai','identifiers '+headings());
+    must(kinds()==='run,need,later,recent,stop,open','identifiers '+kinds());
     must($('.row.recent .level').textContent.startsWith('dibuka')&&$('.row.recent').dataset.key==='claude:c','recent work');
     pick('claude:b');
     must($('#detail .tools').textContent.includes('Hapus pengingat'),'reminder can be dismissed');
@@ -94,7 +101,7 @@ window.runSmokeTest=async testAgents=>{
     rowOf('claude:c').seen=Date.now()-3*hours-1;
     rowOf('claude:b').later=rowOf('claude:z0').stopped=0;
     drawWork();
-    must(headings()==='Butuh kamu,Berjalan,Belum selesai,Selesai','recent work expires');
+    must(kinds()==='run,need,open,done','recent work expires');
     step='storage';
     const usage=await readStorage();
     must(usage.total>0&&usage.free>0&&$('#storage small').textContent.includes('sisa'),'disk usage');
@@ -131,11 +138,17 @@ window.runSmokeTest=async testAgents=>{
     for(const [p,expected] of [
       [sample(79,2,now+72*hour),true],[sample(80,1,now+72*hour),false],[limited,true],[elapsed,false],[sample(100,1,now+hour),false],
       [sample(99,1,now+48*hour),true],[sample(99,1,now+48*hour+1),false],[sample(0,0,null),false],[sample(79,2,null),true],[sample(20,1,now),false],
-      [{...limited,error:'offline'},false],[{...limited,checked:now-5*60000},false],[{...limited,status:'signedOut'},false],[{...limited,plan:'unknown'},false]
+      [{...limited,error:'offline'},false],[{...limited,checked:now-5*60000},false],[{...limited,status:'signedOut'},false],[{...limited,plan:'unknown'},false],[{...limited,plan:'pro',limits:{...limited.limits,week:{remaining:50,reset:now+hour}}},true]
     ])if(!!manualReset(p,now)?.usable!==expected)throw new Error('wrong eligibility');
     onState({...original,accounts:original.accounts.map((p,i)=>i?{...p,status:'ready'}:sample(20,2,null))});
     must(document.querySelectorAll('.acct').length===4,'account count');
     must($('.acct .low b').textContent==='20%'&&$('.acct .usable'),'quota');
+    $('#side').classList.add('dense');
+    must($('.acct .usable').offsetWidth>0&&$('.acct .usable').textContent==='↻2','reset stays visible in the compact list');
+    densityKey='';density();
+    $('.acct:has(.usable)').oncontextmenu({preventDefault(){}});
+    must(pop.textContent.includes('Pakai reset (2 tersedia)'),'reset in the account menu');
+    pop.hidden=true;
     const bars=$('#accounts').getBoundingClientRect();
     must(bars.height>80&&bars.right<=$('#side').getBoundingClientRect().right,'accounts are visible');
     $('#add').click();
