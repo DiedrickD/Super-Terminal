@@ -2,15 +2,15 @@
 
 Satu jendela untuk semua pekerjaan Codex, Claude Code dan Antigravity CLI di Windows x64: apa yang sedang berjalan, apa yang menunggu kamu, dan apa yang sudah selesai.
 
-## Super Terminal Rust 3.5.0
+## Super Terminal Rust 3.5.1
 
 Panduan bergambar: [docs/Panduan-Super-Terminal.pdf](docs/Panduan-Super-Terminal.pdf). Teknologi dan hasil ukurnya: [docs/Teknologi-Super-Terminal.pdf](docs/Teknologi-Super-Terminal.pdf)
 
 ### Pekerjaan
 
-Layar awal menampilkan semua percakapan 45 hari terakhir (maksimal 100 per akun), termasuk yang dibuka di luar aplikasi ini:
+Layar awal menampilkan semua percakapan 45 hari terakhir (maksimal 100 per akun), termasuk yang dibuka di luar aplikasi ini. Yang terbaru ada di atas, dikelompokkan per hari (**Hari ini**, **Kemarin**, lalu tanggalnya). Ikon di kiri menunjukkan statusnya, dan namanya muncul saat kursor diarahkan ke baris:
 
-| Kelompok | Artinya |
+| Status | Artinya |
 |---|---|
 | **Terblokir** | Ada penghalang yang harus dibereskan dulu: akses, izin, login, layanan mati, atau menunggu orang lain |
 | **Butuh kamu** | Tertahan sampai kamu bertindak: izin, akses Chrome atau repo, login, pertanyaan, error, kuota habis |
@@ -171,7 +171,7 @@ Menutup aplikasi menghentikan terminal dan menyimpan pilihan profil. Untuk membu
 
 Persentase menunjukkan sisa kuota Codex untuk rentang 5 jam dan mingguan yang dikembalikan server. Jadwal reset memakai WIB. Tanda ? berarti rentang atau data belum tersedia. Status pembatasan dari server tetap berlaku. Aplikasi tidak memindahkan penggunaan antarprofil, membeli kredit, atau melakukan reset otomatis.
 
-Di **Super Terminal Rust**, kuota, waktu reset, dan reset manual semua akun ada di **Akun**.
+Di **Super Terminal Rust**, kuota, waktu reset, dan reset manual semua akun ada di **Akun**. Tanda ↻ dan jumlahnya tetap terlihat saat panel ringkas, dan berwarna hijau kalau bisa dipakai sekarang. Klik kanan akunnya lalu pilih **Pakai reset** untuk membuka terminalnya, ketik `/usage`, dan pilih **Redeem reset**.
 
 Jika akun Plus punya reset manual, panel akun menampilkan jumlahnya dan waktu kedaluwarsa terdekat jika tersedia. **Bisa reset** berarti salah satu kuota tersisa di bawah 80%, atau di bawah 100% dalam 48 jam terakhir sebelum reset kedaluwarsa. **Reset tersimpan** berarti aplikasi belum bisa memastikan syarat itu terpenuhi. Ketik `/usage` di tab Codex akun tersebut untuk memeriksa dan mengonfirmasi pemakaian sesuai [panduan reset OpenAI](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex). Melihat panel tidak memakai jatah reset.
 

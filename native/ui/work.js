@@ -2,7 +2,8 @@
 // One list for every conversation. A row opens details, and details have one main button.
 let work={rows:[],folders:[]}, loaded=false, query='', filter='', only='', picked='', choiceOf={};
 const open=new Set(), closed=new Map(), starting=new Set();
-const groups=[['block','Terblokir',30],['need','Butuh kamu',12],['new','Hasil baru',8],['run','Berjalan',20],['later','Lanjut nanti',12],['stop','Dihentikan',8],['recent','Baru dikerjakan',12],['open','Belum selesai',6],['done','Selesai',5],['chat','Obrolan',5]];
+const groups=[['block','Terblokir'],['need','Butuh kamu'],['new','Hasil baru'],['run','Berjalan'],['later','Lanjut nanti'],['stop','Dihentikan'],['recent','Baru dikerjakan'],['open','Belum selesai'],['done','Selesai'],['chat','Obrolan']];
+const groupName=new Map(groups),pageSize=40;
 const rowOf=key=>work.rows.find(r=>r.key===key);
 const named=r=>r.project==='Lainnya'?'':r.project;
 const tabOf=key=>[...panes.values()].find(t=>t.session===key&&!t.exited);
@@ -104,6 +105,7 @@ function drawChips(room=4) {
 function workRow(r,kind,label) {
   const b=button('','',()=>pick(r.key),'row '+kind);
   b.dataset.key=r.key;
+  b.title=groupName.get(kind);
   b.setAttribute('aria-pressed',String(r.key===picked));
   const text=['run','new','block','stop'].includes(kind)||kind==='need'&&label!=='Menunggu jawabanmu'?label:kind==='done'?r.note||r.now:r.next||r.now||label;
   const time=el('time','',ago(r.at));
@@ -138,28 +140,32 @@ function drawWork() {
   drawChips();
   if(chip>=0)$('#chips').children[Math.min(chip,$('#chips').childElementCount-1)]?.focus();
   const rows=(query?search(work.rows,query,rowText):work.rows).filter(inProject);
-  const parts=new Map(groups.map(g=>[g[0],[]]));
+  const shown=[];
   for(const r of rows) {
     const [kind,label]=standing(r);
-    if(kind==='chat'&&!query&&filter!=='chat')continue;
-    parts.get(kind).push([r,kind,label]);
+    if(only?kind!==only:kind==='chat'&&!query&&filter!=='chat')continue;
+    shown.push([r,kind,label]);
   }
-  // The most important blocker first, then the one that has waited longest.
-  parts.get('block').sort(([a],[b])=>rank(a)-rank(b)||a.at-b.at);
+  // Newest first, under one heading per day. The icon and the filters above show the status.
+  shown.sort(([a],[b])=>b.at-a.at);
   const list=$('#list'),nodes=[];
-  const alerts=query||filter?[]:accountAlerts();
-  for(const [kind,name,limit] of groups) {
-    if(only&&kind!==only)continue;
-    const all=parts.get(kind),extra=kind==='need'?alerts:[];
-    if(!all.length&&!extra.length)continue;
-    const head=el('h2','',name);
-    head.append(el('span','',all.length+extra.length));
-    const full=query||only||open.has(kind);
-    nodes.push(head,...extra.map(alertRow),...(full?all:all.slice(0,limit)).map(a=>workRow(...a)));
-    if(!full&&all.length>limit)nodes.push(button('Tampilkan '+(all.length-limit)+' lagi','',()=>{open.add(kind);drawWork();},'link more'));
+  const alerts=query||filter||only&&only!=='need'?[]:accountAlerts();
+  const heading=(name,count)=>{const head=el('h2','',name);head.append(el('span','',count));return head;};
+  if(alerts.length)nodes.push(heading('Akun',alerts.length),...alerts.map(alertRow));
+  const now=Date.now(),today=date(now,true),yesterday=date(now-86400000,true),perDay=new Map();
+  const dayOf=r=>date(r.at,true);
+  for(const [r] of shown)perDay.set(dayOf(r),(perDay.get(dayOf(r))||0)+1);
+  const full=query||only||open.has('all');
+  let last='';
+  for(const row of full?shown:shown.slice(0,pageSize)) {
+    const day=dayOf(row[0]);
+    if(day!==last)nodes.push(heading(day===today?'Hari ini':day===yesterday?'Kemarin':date(row[0].at),perDay.get(day)));
+    last=day;
+    nodes.push(workRow(...row));
   }
+  if(!full&&shown.length>pageSize)nodes.push(button('Tampilkan '+(shown.length-pageSize)+' lagi','',()=>{open.add('all');drawWork();},'link more'));
   if(!nodes.length) {
-    const p=el('p','empty',!loaded?'Membaca riwayat…':only&&!query?(only==='block'?'Tidak ada yang terblokir. ':only==='need'?'Tidak ada yang menunggu kamu. ':'Tidak ada pekerjaan di kelompok ini. '):query||filter?'Tidak ditemukan. ':'Belum ada pekerjaan. Klik akun di kiri untuk mulai.');
+    const p=el('p','empty',!loaded?'Membaca riwayat…':only&&!query?(only==='block'?'Tidak ada yang terblokir. ':only==='need'?'Tidak ada yang menunggu kamu. ':'Tidak ada pekerjaan dengan status ini. '):query||filter?'Tidak ditemukan. ':'Belum ada pekerjaan. Klik akun di kiri untuk mulai.');
     if(loaded&&(query||filter||only))p.append(button('Hapus filter','',()=>{query=filter=only='';$('#search').value='';drawWork();},'link'));
     nodes.push(p);
   }
