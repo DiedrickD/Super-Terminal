@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#000000">
+  <SurfaceView android:id="@+id/camera" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_gravity="center"/>
+  <app.superterminal.mobile.ScanFrame android:id="@+id/frame" android:layout_width="match_parent" android:layout_height="match_parent"/>
+  <FrameLayout android:id="@+id/chrome" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageButton android:id="@+id/close" style="@style/Icon" android:layout_width="48dp" android:layout_height="48dp" android:layout_marginStart="12dp" android:layout_marginTop="8dp" android:tint="@color/fg"
+      android:src="@drawable/ic_back" android:contentDescription="Kembali"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom" android:orientation="vertical" android:paddingStart="32dp" android:paddingEnd="32dp" android:paddingBottom="56dp" android:gravity="center_horizontal">
+      <TextView android:id="@+id/message" style="@style/Label" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:lineSpacingMultiplier="1.2"
+        android:text="Arahkan ke QR di layar PC" android:accessibilityLiveRegion="polite"/>
+      <Button android:id="@+id/allow" style="@style/Button.Primary" android:layout_width="wrap_content" android:layout_height="48dp" android:layout_marginTop="20dp" android:paddingStart="24dp" android:paddingEnd="24dp"
+        android:text="Buka setelan" android:visibility="gone"/>
+    </LinearLayout>
+  </FrameLayout>
+</FrameLayout>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="6dp" android:paddingBottom="6dp">
+  <LinearLayout android:id="@+id/front" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/card" android:padding="16dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+      <app.superterminal.mobile.Mark android:id="@+id/mark" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="10dp"/>
+      <TextView android:id="@+id/about" style="@style/Note" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:singleLine="true" android:ellipsize="end"/>
+      <app.superterminal.mobile.Clock android:id="@+id/time" style="@style/Time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:singleLine="true"/>
+    </LinearLayout>
+    <TextView android:id="@+id/title" style="@style/RowTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:fontFamily="@font/inter_semibold" android:textSize="17sp" android:maxLines="2" android:ellipsize="end"/>
+    <TextView android:id="@+id/line" style="@style/Body" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:maxLines="5" android:ellipsize="end"/>
+    <TextView android:id="@+id/impact" style="@style/RowText" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:maxLines="2" android:ellipsize="end"/>
+    <LinearLayout android:id="@+id/choices" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="vertical"/>
+    <LinearLayout android:id="@+id/actions" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp">
+      <Button android:id="@+id/go" style="@style/Button.Primary" android:layout_width="0dp" android:layout_height="46dp" android:layout_weight="1" android:layout_marginEnd="8dp" android:paddingStart="12dp" android:paddingEnd="12dp" android:textSize="14.5sp" android:singleLine="true"/>
+      <Button android:id="@+id/reply" style="@style/Button.Primary" android:layout_width="wrap_content" android:layout_height="46dp" android:paddingStart="22dp" android:paddingEnd="22dp" android:textSize="14.5sp" android:text="Balas"/>
+    </LinearLayout>
+  </LinearLayout>
+</FrameLayout>

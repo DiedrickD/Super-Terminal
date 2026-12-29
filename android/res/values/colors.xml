@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same tokens as native/ui/native.css. -->
+<resources>
+  <color name="rail">#0a0a0b</color>
+  <color name="ground">#0f0f10</color>
+  <color name="panel">#161617</color>
+  <color name="active">#262628</color>
+  <color name="line">#222224</color>
+  <color name="stroke">#363639</color>
+  <color name="fg">#ededee</color>
+  <color name="sub">#b4b4b8</color>
+  <color name="muted">#94949a</color>
+  <color name="faint">#55555b</color>
+  <color name="need">#e3b872</color>
+  <color name="bad">#f0958a</color>
+  <color name="good">#a3c9a0</color>
+</resources>

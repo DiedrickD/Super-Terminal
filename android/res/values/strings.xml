@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="widget">Pekerjaan yang butuh kamu dan yang sedang berjalan</string>
+  <string name="new_task">Tugas baru</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:gravity="center_vertical" android:paddingStart="20dp" android:paddingEnd="8dp" android:paddingTop="4dp" android:paddingBottom="4dp">
+  <app.superterminal.mobile.Mark android:id="@+id/mark" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="12dp"/>
+  <TextView android:id="@+id/line" style="@style/RowText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="14.5sp"/>
+  <app.superterminal.mobile.Clock android:id="@+id/time" style="@style/Time" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:textSize="14.5sp" android:singleLine="true"/>
+  <Button android:id="@+id/stop" style="@style/Button" android:layout_width="wrap_content" android:layout_height="48dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:textSize="14sp" android:textColor="@color/sub" android:text="Hentikan"/>
+</LinearLayout>

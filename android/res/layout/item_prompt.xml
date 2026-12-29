@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="end" android:paddingStart="56dp" android:paddingEnd="12dp" android:paddingTop="14dp" android:paddingBottom="6dp">
+  <TextView android:id="@+id/who" style="@style/Time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:layout_marginBottom="6dp"/>
+  <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/bubble" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="11dp" android:paddingBottom="11dp">
+    <TextView android:id="@+id/body" style="@style/Body" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/fg"/>
+    <TextView android:id="@+id/more" style="@style/Note" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minHeight="40dp" android:gravity="bottom" android:fontFamily="@font/inter_medium" android:textColor="@color/sub" android:visibility="gone"/>
+  </LinearLayout>
+</LinearLayout>

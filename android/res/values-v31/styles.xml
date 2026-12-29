@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <style name="App" parent="android:Theme.Material.NoActionBar">
+    <item name="android:colorPrimary">@color/ground</item>
+    <item name="android:colorAccent">@color/fg</item>
+    <item name="android:windowBackground">@color/ground</item>
+    <item name="android:colorBackground">@color/ground</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+    <item name="android:textColorHighlight">#594a4a50</item>
+    <item name="android:fontFamily">@font/inter</item>
+    <item name="android:windowSplashScreenBackground">@color/ground</item>
+  </style>
+</resources>

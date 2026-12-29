@@ -6,6 +6,8 @@ native/target/
 *.png
 *.ico
 *.lnk
+*.apk
+*.p12
 .env
 .env.*
 .21st/

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget" android:theme="@style/App" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@drawable/widget" android:clipToOutline="true" android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingTop="16dp" android:paddingBottom="12dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+      <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/headline" android:text="2 butuh kamu" style="@style/Headline" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="sans-serif-medium" android:textSize="18sp" android:singleLine="true" android:ellipsize="end"/>
+        <TextView android:id="@+id/more" android:text="1 hasil baru · 3 berjalan" style="@style/Note" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:fontFamily="sans-serif" android:singleLine="true" android:ellipsize="end"/>
+      </LinearLayout>
+      <ImageView android:id="@+id/add" android:layout_width="44dp" android:layout_height="40dp" android:layout_marginStart="12dp" android:background="@drawable/add" android:scaleType="center" android:src="@drawable/w_plus" android:contentDescription="Tugas baru"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/row1" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="center_vertical" android:paddingTop="7dp" android:paddingBottom="7dp" >
+      <ImageView android:id="@+id/mark1" android:src="@drawable/w_need" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="12dp" android:importantForAccessibility="no"/>
+      <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/title1" android:text="Pilih cara menyimpan token" style="@style/RowTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="sans-serif-medium" android:textSize="14sp" android:singleLine="true" android:ellipsize="end"/>
+        <TextView android:id="@+id/line1" android:text="Toko Online · Jalankan migrasi sekarang?" style="@style/RowText" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12.5sp" android:fontFamily="sans-serif" android:singleLine="true" android:ellipsize="end"/>
+      </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/row2" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:paddingTop="7dp" android:paddingBottom="7dp" >
+      <ImageView android:id="@+id/mark2" android:src="@drawable/w_need" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="12dp" android:importantForAccessibility="no"/>
+      <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/title2" android:text="Audit laporan bulanan" style="@style/RowTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="sans-serif-medium" android:textSize="14sp" android:singleLine="true" android:ellipsize="end"/>
+        <TextView android:id="@+id/line2" android:text="Laporan · Dipecah per bulan atau per tim?" style="@style/RowText" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12.5sp" android:fontFamily="sans-serif" android:singleLine="true" android:ellipsize="end"/>
+      </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

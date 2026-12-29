@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/row" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="14dp" android:paddingBottom="14dp">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+    <TextView android:id="@+id/title" style="@style/RowTitle" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textSize="16.5sp" android:singleLine="true" android:ellipsize="end"/>
+    <app.superterminal.mobile.Clock android:id="@+id/time" style="@style/Time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:singleLine="true"/>
+  </LinearLayout>
+  <TextView android:id="@+id/line" style="@style/RowText" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:maxLines="2" android:ellipsize="end"/>
+  <LinearLayout android:id="@+id/counts" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical"/>
+</LinearLayout>

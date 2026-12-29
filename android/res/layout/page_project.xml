@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="56dp" android:gravity="center_vertical" android:paddingStart="8dp" android:paddingEnd="8dp">
+    <ImageButton android:id="@+id/back" style="@style/Icon" android:layout_width="48dp" android:layout_height="48dp" android:src="@drawable/ic_back" android:contentDescription="Kembali"/>
+    <TextView android:id="@+id/bar" style="@style/Label" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="4dp" android:layout_marginEnd="8dp" android:fontFamily="@font/inter_semibold" android:textSize="16sp" android:singleLine="true" android:ellipsize="end" android:alpha="0"/>
+    <ImageButton android:id="@+id/add" style="@style/Icon" android:layout_width="48dp" android:layout_height="48dp" android:src="@drawable/ic_plus" android:contentDescription="Tugas baru di proyek ini"/>
+  </LinearLayout>
+  <ScrollView android:id="@+id/scroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:scrollbars="none">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="28dp">
+      <TextView android:id="@+id/name" style="@style/Headline" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="20dp" android:layout_marginEnd="20dp" android:layout_marginTop="8dp"/>
+      <TextView android:id="@+id/folder" style="@style/Note" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="20dp" android:layout_marginEnd="20dp" android:layout_marginTop="6dp" android:singleLine="true" android:ellipsize="start"/>
+      <app.superterminal.mobile.Progress android:id="@+id/progress" android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginStart="20dp" android:layout_marginEnd="20dp" android:layout_marginTop="18dp"/>
+      <TextView android:id="@+id/counts" style="@style/RowText" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="20dp" android:layout_marginEnd="20dp" android:layout_marginTop="10dp"/>
+      <app.superterminal.mobile.Flow android:id="@+id/list" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp"/>
+    </LinearLayout>
+  </ScrollView>
+</LinearLayout>
