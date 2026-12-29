@@ -6,7 +6,8 @@
 </p>
 
 <p align="center">
-  <a href="#pasang-di-windows">Pasang versi 3.6.4</a> ·
+  <a href="#pasang-di-windows">Pasang versi 3.8.1</a> ·
+  <a href="#pakai-dari-hp-android">Pakai dari HP</a> ·
   <a href="#pindah-agen-lewat-chat">Pindah agen</a> ·
   <a href="#kolaborasi-antaragen">Kolaborasi</a> ·
   <a href="#bukti-dan-pdf">Bukti</a> ·
@@ -73,6 +74,68 @@ Untuk menyimpan hasil pengujian Antigravity, klik **Bukti** di samping folder, p
 </table>
 
 Setiap laporan punya ID yang bisa dicari, seperti `BKT-7F3A`. Agen menulis hasil dan pengukurannya. Super Terminal memeriksa format laporan. [Tinjau buktinya](docs/panduan.md#bukti-per-percakapan) sebelum membagikannya.
+
+## Pakai dari HP Android
+
+Tinggalkan laptop, tetap pegang pekerjaannya. Aplikasi Android menampilkan yang membutuhkanmu di urutan teratas. Dari situ kamu bisa menjawab agen, membaca hasil, dan memulai tugas baru.
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/images/hp-sekarang.png" alt="Layar Sekarang dengan dua pekerjaan yang butuh jawaban dan tombol pilihannya"></td>
+    <td width="33%"><img src="docs/images/hp-percakapan.png" alt="Percakapan dengan prompt di gelembung kanan dan jawaban akhir Codex di kartu bertanda centang"></td>
+    <td width="33%"><img src="docs/images/hp-terminal.png" alt="Layar terminal Codex di HP dengan prompt di panel abu-abu"></td>
+  </tr>
+  <tr>
+    <td valign="top"><strong>Sekarang.</strong> Jawab izin agen langsung dari kartunya.</td>
+    <td valign="top"><strong>Percakapan.</strong> Prompt-mu di kanan, <em>Jawaban akhir</em> di kartu bertanda centang.</td>
+    <td valign="top"><strong>Terminal.</strong> Layar agen di PC, lengkap dengan tombol panah, Enter, dan Esc.</td>
+  </tr>
+</table>
+
+### 1. Siapkan PC
+
+Cukup sekali. Kamu perlu Node.js 20 atau lebih baru dan akun [ngrok](https://ngrok.com/docs/getting-started/) gratis. Pasang ngrok dari Microsoft Store atau dengan perintah di bawah, lalu ganti `TOKEN_KAMU` dengan token dari [dasbor ngrok](https://dashboard.ngrok.com/get-started/your-authtoken).
+
+```powershell
+winget install --id 9MVS1J51GMK6 --source msstore
+ngrok config add-authtoken TOKEN_KAMU
+```
+
+Aplikasi Android dikompilasi dari kode di repo ini. Siapkan JDK 17 atau lebih baru, Android SDK Platform 35, dan Build-Tools 35.0.0, misalnya lewat Android Studio. Jalankan dari folder `Super-Terminal`, lalu [pasang aplikasi Windows](#pasang-di-windows) seperti biasa.
+
+```powershell
+.\scripts\build-android.ps1
+```
+
+### 2. Hubungkan HP
+
+1. Di PC, tekan <kbd>F1</kbd>, buka **Akses dan notifikasi HP**, lalu klik **Hubungkan HP**. QR dan PIN enam angka muncul.
+2. Pindai QR dengan kamera HP dan buka tautannya. Kalau ngrok menampilkan peringatan, periksa alamatnya, lalu pilih **Visit Site**.
+3. Ketuk **Unduh aplikasi**, pasang, lalu kembali ke halaman itu dan ketuk **Buka di aplikasi**.
+4. Masukkan PIN dari PC. Izinkan notifikasi saat diminta.
+
+HP perlu Android 8 atau lebih baru. HP dihubungkan sekali saja dan tidak harus memakai Wi-Fi yang sama. QR berlaku 5 menit untuk satu HP.
+
+### 3. Pakai sehari-hari
+
+| Kamu ingin | Caranya |
+| --- | --- |
+| Menjawab agen | Ketuk pilihan di kartu **Butuh kamu**, atau langsung dari notifikasinya. |
+| Membaca hasil | Buka pekerjaannya. Jawaban panjang terbuka dari awal, dan prompt panjang dilipat. |
+| Melanjutkan obrolan | Tulis di kolom bawah, lalu kirim. |
+| Memulai tugas baru | Ketuk **+**, tulis tugasnya, pilih folder dan akun, lalu ketuk **Mulai**. |
+| Melihat layar agen | Ketuk ikon terminal di kanan atas percakapan. |
+| Merapikan daftar | Geser ke kanan untuk **Selesai**, ke kiri untuk **Lanjut nanti**. |
+| Melihat kemajuan | Buka tab **Proyek**. |
+
+> [!TIP]
+> PC harus menyala, tersambung internet, dan menjalankan Super Terminal. Jendelanya boleh diperkecil. Aktifkan **Jaga PC tetap menyala** dan **Buka saat Windows menyala** di menu HP supaya bisa diakses kapan saja.
+
+### Apakah koneksinya aman?
+
+Isi percakapan dienkripsi dari PC sampai HP dengan AES-256-GCM. ngrok hanya meneruskan data yang tidak bisa dibacanya, dan PC tidak membuka port di router. Kunci dibuat saat HP dihubungkan. Untuk itu perlu QR dari layar PC dan PIN, yang batal setelah lima kali salah.
+
+Risiko terbesarnya ada di HP itu sendiri. **Siapa pun yang bisa membuka aplikasinya bisa menyuruh agen di PC-mu.** Aktifkan **Kunci aplikasi** di pengaturan HP. Kalau HP hilang, klik **Putuskan** di PC dan aksesnya langsung berhenti. [Baca rincian dan batasannya](docs/panduan.md#keamanan).
 
 ## Pasang di Windows
 

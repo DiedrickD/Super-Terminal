@@ -1,4 +1,4 @@
-# Panduan Super Terminal Rust 3.6.4
+# Panduan Super Terminal Rust 3.8.1
 
 [← Kembali ke README](../README.md) · [Akun](#akun-dan-kuota) · [Pindah agen](#berpindah-akun-dan-agen) · [Pekerjaan](#pekerjaan-dan-riwayat) · [Bukti](#bukti-per-percakapan) · [Pintasan](#pintasan) · [Data](#akses-dan-data)
 
@@ -94,6 +94,81 @@ Di **Pengaturan → Penulis rekap**, pilih akun Codex atau Claude Code dan model
 Saat aktif, penulis menerima potongan percakapan 14 hari terakhir dari semua agen dan memakai kuota akun yang dipilih. Hanya percakapan yang berubah yang dikirim, maksimal 12 sekaligus. Penulis bekerja tanpa alat dan tanpa menyimpan sesi. Tanpa penulis, aplikasi mengambil cuplikan jawaban atau rekap bawaan Claude Code. Pendeteksian kendala secara lokal bisa melewatkan beberapa kasus.
 
 **Notifikasi Windows** memberi tahu saat agen selesai, membutuhkan jawaban, gagal, atau terblokir. Notifikasi dapat memuat prompt dan hasil. Matikan di **Pengaturan** saat berbagi layar. Terminal yang sedang kamu lihat dikecualikan. Status Antigravity bisa terlambat sekitar 30 detik karena aplikasi membacanya dari transkrip.
+
+## Akses dan notifikasi HP
+
+Tekan **F1 → Akses dan notifikasi HP**. PC perlu menyala, terhubung ke internet, dan menjalankan Super Terminal. Setelah memperbarui aplikasi, buka ulang saat pekerjaan di terminal sudah aman untuk dihentikan.
+
+### Pantau dan balas dari Android
+
+Siapkan Node.js 20 atau lebih baru di `Program Files\nodejs` dan [ngrok](https://ngrok.com/docs/getting-started/) yang sudah dihubungkan ke akunmu di PC. HP memerlukan Android 8 atau lebih baru.
+
+1. Di PC, tekan **F1 → Akses dan notifikasi HP → Hubungkan HP**. QR dan PIN enam angka akan muncul.
+2. Pindai QR dengan kamera HP dan buka tautannya di Chrome. Jika ngrok menampilkan peringatan, periksa alamatnya lalu pilih **Visit Site**. Unduh dan pasang aplikasinya. Android akan meminta izin memasang aplikasi dari Chrome.
+3. Kembali ke halaman itu dan ketuk **Buka di aplikasi**, atau buka aplikasi dan pilih **Pindai QR**. Masukkan PIN dari PC. QR hanya berlaku sekali selama 5 menit dan dibatalkan setelah 5 PIN yang salah.
+4. Izinkan notifikasi. Di **Pengaturan** aplikasi, pilih **Izinkan tetap berjalan** supaya HP tidak menunda pemberitahuan.
+
+Tombol unduh memerlukan aplikasi yang sudah dibuat dengan `scripts\build-android.ps1` sebelum `scripts\install-rust.ps1` dijalankan. Perbarui aplikasi dengan berkas dari PC yang sama, karena Android hanya menerima pembaruan dengan tanda tangan yang sama.
+
+HP tetap terhubung sampai aksesnya dicabut. HP dan PC tidak perlu memakai Wi-Fi yang sama.
+
+| Di HP | Gunanya |
+|---|---|
+| **Sekarang** | Yang butuh jawabanmu, yang sedang berjalan, dan hasil baru. Geser ke kanan untuk menandai selesai atau ke kiri untuk **Lanjut nanti**. |
+| **Proyek** | Kemajuan tiap proyek dan langkah berikutnya. Kolom cari menemukan proyek dan pekerjaan. |
+| **+** | Tugas baru. Pilih folder dan akun, lalu tekan **Mulai**. Agen berjalan di PC. |
+| Percakapan | Prompt-mu ada di gelembung kanan. **Jawaban akhir** agen ada di kartu bertanda centang, dan **Belum selesai** berarti agen berhenti sebelum tuntas. Prompt panjang dilipat. |
+| Pilihan agen | Ketuk salah satu jawaban. Jika agen meminta Enter, PC menekannya setelah memastikan kursor ada di pilihanmu. |
+| Terminal | Tombol di kanan atas percakapan menampilkan layar agen. Peringatan limit dan baris status Codex disembunyikan. |
+| Notifikasi | Jawab izin agen atau tulis balasan tanpa membuka aplikasi. |
+| Widget | Ringkasan pekerjaan di layar utama. Pasang dari **Pengaturan → Pasang widget**. |
+
+#### Agar bisa diakses kapan saja
+
+HP hanya bisa menjangkau PC yang menyala, terhubung ke internet, dan menjalankan Super Terminal. Jendelanya boleh diperkecil. Dua pilihan di **F1 → Akses dan notifikasi HP** membantu:
+
+- **Jaga PC tetap menyala** mencegah PC tidur sendiri. Pilihan ini aktif saat HP pertama dihubungkan. Menutup layar laptop tetap bisa menidurkannya.
+- **Buka saat Windows menyala** membuka Super Terminal di taskbar setelah kamu masuk ke Windows.
+
+Saat PC tidak terjangkau, HP menampilkan data terakhir beserta jamnya dan tersambung lagi sendiri. Paket gratis ngrok dibatasi [20.000 permintaan dan 1 GB per bulan](https://ngrok.com/docs/pricing-limits/free-plan-limits).
+
+#### Keamanan
+
+HP yang terhubung bisa memberi perintah ke agen, dan agen punya akses penuh ke PC. Siapa pun yang memegang HP itu dalam keadaan terbuka punya kemampuan yang sama.
+
+| Bagian | Perlindungannya |
+|---|---|
+| Isi percakapan dan perintah | Dienkripsi dari PC sampai HP dengan AES-256-GCM. ngrok bisa melihat waktu, ukuran data, alamat IP, dan ID acak HP, tetapi tidak isinya. |
+| Menghubungkan HP | Perlu rahasia 256-bit di dalam QR dan PIN enam angka. QR berlaku 5 menit untuk satu HP dan batal setelah 5 PIN yang salah. |
+| Perintah yang direkam lalu dikirim ulang | Ditolak. Setiap perintah punya nomor sekali pakai dan terikat ke koneksi yang sedang terbuka. |
+| Jaringan di rumah | Relay hanya mendengarkan di `127.0.0.1`. Tidak ada port router yang dibuka. |
+
+Batasannya:
+
+- Alamat ngrok bisa dibuka siapa saja yang mengetahuinya. Tanpa HP yang terhubung, yang terlihat hanya halaman unduhan.
+- Kunci HP disimpan di `%LOCALAPPDATA%\SuperTerminal\mobile.json` tanpa enkripsi tambahan, jadi program lain di akun Windows yang sama bisa membacanya. Di HP, kunci ada di penyimpanan pribadi aplikasi dan tidak ikut dicadangkan.
+- Kunci tidak berganti selama HP terhubung. Jika kunci bocor, lalu lintas yang pernah direkam bisa dibuka. Putuskan lalu hubungkan lagi untuk membuat kunci baru.
+- Halaman unduhan dikirim lewat ngrok dengan HTTPS biasa. Untuk menghindarinya, pasang `mobile\super-terminal.apk` lewat kabel USB.
+- Kode ini belum diaudit pihak luar.
+
+Rahasiakan QR dan PIN.
+
+Aktifkan **Kunci aplikasi** di pengaturan HP untuk meminta sidik jari, wajah, atau PIN. Selama kunci aktif, notifikasi tidak punya tombol jawaban dan widget hanya menampilkan jumlah.
+
+Jika HP hilang, klik **Putuskan** di samping namanya di PC. HP itu langsung kehilangan akses.
+
+### Notifikasi tambahan lewat ntfy
+
+Bagian **Notifikasi tambahan lewat ntfy** bekerja terpisah dari aplikasi Android. Gunakan untuk iPhone atau HP yang tidak memasang aplikasinya. Jika keduanya aktif, satu kejadian bisa memicu dua notifikasi.
+
+1. Pasang [ntfy untuk Android atau iPhone](https://docs.ntfy.sh/subscribe/phone/) dan izinkan notifikasi.
+2. Di Android, pindai QR di menu HP dengan pemindai yang mendukung tautan `ntfy://`. Di iPhone atau jika QR tidak terbuka, tekan **+** di ntfy dan masukkan nama topik lengkap berawalan `st-` pada server `ntfy.sh`.
+3. Klik **Kirim tes** di PC. Tunggu pesan muncul di HP. Konfirmasi di PC hanya menunjukkan server menerima tes.
+4. Jika statusnya mati, klik **Aktifkan notifikasi**. Perubahan langsung berlaku. **Matikan notifikasi** menghentikan pengiriman otomatis. Tombol tes tetap bisa dipakai.
+
+Notifikasi HP terpisah dari notifikasi Windows. Aplikasi mengirim nama agen dan status umum saat tab agen selesai, menunggu jawaban, terblokir, atau gagal, termasuk saat jendela aktif. Antigravity mengandalkan pemindaian transkrip sehingga beberapa perubahan singkat bisa terlewat. Pengiriman memerlukan curl bawaan Windows. Pesan yang gagal saat offline tidak dikirim ulang.
+
+Topik acak disimpan di `%LOCALAPPDATA%\SuperTerminal\phone.json`. [Topik ntfy.sh bersifat publik](https://docs.ntfy.sh/). Siapa pun yang mengetahui nama topik dapat membaca dan mengirim pesan. Jangan ikuti perintah atau tautan dari notifikasi. Jika topik tersebar, klik **Ganti topik**, hapus langganan lama di HP, lalu ulangi langkah di atas. Super Terminal tidak mengirim prompt, hasil pekerjaan, atau nama proyek lewat ntfy.
 
 ## Bukti per percakapan
 
