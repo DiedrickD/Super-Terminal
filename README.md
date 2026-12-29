@@ -1,81 +1,94 @@
 <h1 align="center"><img src="app/logo.svg" width="34" height="34" alt=""> Super Terminal</h1>
 
 <p align="center">
-  <strong>Semua agen coding-mu dalam satu jendela. Kendalikan dari laptop atau HP.</strong><br>
-  Codex, Claude Code, dan Antigravity bekerja berdampingan di Windows, dengan banyak akun sekaligus.
+  <strong>All your coding agents in one window. Answer them from your PC or your phone.</strong><br>
+  Codex, Claude Code and Antigravity, side by side on Windows.
 </p>
 
 <p align="center">
-  <a href="#pasang-di-windows">Pasang versi 3.8.1</a> ·
-  <a href="#pakai-dari-hp-android">Tutorial HP</a> ·
-  <a href="docs/panduan.md">Panduan lengkap</a>
+  <a href="https://github.com/DiedrickD/Super-Terminal/releases/latest">Download 3.8.1</a> ·
+  <a href="#use-it-from-an-android-phone">Phone setup</a> ·
+  <a href="docs/panduan.md">Full guide (Indonesian)</a> ·
+  <a href="README.id.md">Bahasa Indonesia</a>
 </p>
 
-<p align="center"><img src="docs/images/super-terminal.webp" alt="Super Terminal di Windows dengan kuota empat akun, daftar pekerjaan, dan bukti hasil kerja agen, di samping aplikasi Android yang menampilkan dua pekerjaan yang butuh jawaban"></p>
+<p align="center"><img src="docs/images/super-terminal.webp" alt="Super Terminal on Windows with the remaining quota of four accounts, a list of work, and the evidence an agent attached, next to the Android app showing two tasks that need an answer"></p>
 
-<p align="center"><sub>Akun dan pekerjaan di semua gambar memakai data contoh.</sub></p>
+<p align="center"><sub>All screenshots use sample data. The interface is in Indonesian for now, and chat commands also work in English.</sub></p>
 
-## Kuota menipis? Pindah agen lewat chat
+## Answer agents from your phone
 
-Ketik satu pesan di percakapan yang sedang kamu kerjakan.
+<table>
+  <tr>
+    <td width="36%"><img src="docs/images/hp-jawab.webp" alt="An agent asks where to put the Pay button, the user taps an answer, the agent works, and its final answer appears"></td>
+    <td>
+      <strong>Your PC is at home, you are not.</strong> An agent needs a decision, your phone tells you, and you tap the answer.<br><br>
+      <strong>Results are easy to spot.</strong> Your prompt is on the right, and the agent's final answer has its own card.<br><br>
+      <strong>Start new work from anywhere.</strong> Pick a folder and an account, type the task, and the agent on your PC starts.<br><br>
+      <strong>No shared Wi-Fi needed.</strong> It works over the internet, encrypted from PC to phone.<br><br>
+      <a href="#use-it-from-an-android-phone">Connect your phone</a>
+    </td>
+  </tr>
+</table>
+
+## Hand work to another agent from the chat
+
+Type one message in the conversation you are working in.
 
 ```text
-lanjut di akun lain
+continue on my Codex account
 ```
 
-Super Terminal memilih akun lain berdasarkan sisa kuotanya, lalu agen di sana meneruskan. Tujuan, jawaban terakhir, dan perubahan Git yang belum di-commit ikut dibawa. Mau pilih sendiri? Ketik `lanjut di akun Codex` atau klik **Pindah akun**.
+Super Terminal opens Codex, which picks up where the last agent stopped. The goal, the last answer and your uncommitted Git changes come along, so you don't have to explain it all again.
 
-![Terminal Claude Code menampilkan usulan perbaikan filter pesanan dan menu Pindah akun dengan pilihan Codex, Antigravity, dan Kerja](docs/images/pindah-agen.png)
+![A Claude Code terminal with a proposed fix for an order filter and a menu for moving to Codex, Antigravity or a work account](docs/images/pindah-agen.png)
 
-<sub>Ringkasan pekerjaan ikut terkirim ke penyedia model tujuan. <a href="docs/panduan.md#data-yang-ikut-dibawa">Lihat isinya</a>.</sub>
+<sub>A summary of the work is sent to the provider of the next agent. <a href="docs/panduan.md#data-yang-ikut-dibawa">See what it contains (Indonesian)</a>.</sub>
 
-## Jawab agen dari HP
-
-<table>
-  <tr>
-    <td width="36%"><img src="docs/images/hp-jawab.webp" alt="Agen bertanya letak tombol Bayar, pengguna mengetuk satu pilihan, agen bekerja, lalu jawaban akhirnya muncul"></td>
-    <td>
-      <strong>Laptop di rumah, kamu di luar.</strong> Agen butuh keputusan, HP-mu memberi tahu, dan kamu cukup mengetuk jawabannya.<br><br>
-      <strong>Hasilnya langsung kelihatan.</strong> Prompt-mu di kanan, <em>Jawaban akhir</em> agen di kartunya sendiri.<br><br>
-      <strong>Tugas baru dari mana saja.</strong> Pilih folder dan akun, tulis tugasnya, dan agen di PC mulai bekerja.<br><br>
-      <strong>Tidak perlu satu Wi-Fi.</strong> Koneksinya lewat internet, dan isinya dienkripsi dari PC sampai HP.<br><br>
-      <a href="#pakai-dari-hp-android">Hubungkan HP-mu</a>
-    </td>
-  </tr>
-</table>
-
-## Tahu siapa yang menunggumu
+## See who is waiting for you
 
 <table>
   <tr>
     <td>
-      Lima terminal terbuka di tiga agen. Mana yang selesai, dan mana yang macet?<br><br>
-      <strong>Pekerjaan</strong> mengumpulkan semuanya di satu daftar. Kalau agen terhalang login atau izin, penyebabnya langsung tertulis. Bereskan, lalu klik <strong>Sudah beres, lanjutkan</strong>.<br><br>
-      <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>J</kbd> membawamu ke yang butuh jawaban.
+      Five terminals, three agents. Which one is done, and which one is stuck?<br><br>
+      <strong>One list shows all of them.</strong> When an agent is blocked by a login or a permission, the reason is right there. Fix it, then continue with one click.<br><br>
+      <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>J</kbd> takes you to the one that needs an answer.
     </td>
-    <td width="48%"><img src="docs/images/terblokir.png" alt="Tugas menunggu login staging dengan tombol Sudah beres, lanjutkan"></td>
+    <td width="48%"><img src="docs/images/terblokir.png" alt="A task blocked by an expired staging session, with a button to continue once that is fixed"></td>
   </tr>
 </table>
 
-## Minta bukti, bukan janji
+## Ask for proof, not promises
 
 <table>
   <tr>
-    <td width="48%"><img src="docs/images/bukti.png" alt="Bukti BKT-7F3A dengan dua pemeriksaan lulus, satu belum diperiksa, dan gambar sebelum dan sesudah"></td>
+    <td width="48%"><img src="docs/images/bukti.png" alt="A report with two passed checks, one check that was not done, and pictures from before and after"></td>
     <td>
-      "Sudah selesai" belum tentu selesai. Nyalakan <strong>Bukti</strong> sebelum memulai, dan agen melampirkan gambar sebelum dan sesudah, apa yang lulus, dan apa yang belum diperiksa.<br><br>
-      Laporannya bisa dijadikan PDF. Isinya ditulis oleh agen, jadi <a href="docs/panduan.md#bukti-per-percakapan">tinjau dulu</a> sebelum membagikannya.
+      "Done" is not always done. Turn on <strong>Bukti</strong> (proof) before you start, and the agent attaches pictures from before and after, what passed, and what it did not check.<br><br>
+      You can turn the report into a PDF. The agent writes it, so review it before you share it.
     </td>
   </tr>
 </table>
 
-## Ringan dan cepat
+## Small and fast
 
-Ditulis dengan Rust, dan berkas programnya hanya 4,9 MB. Tombol yang kamu tekan muncul di terminal dalam **0,5 ms**, diukur pada versi 3.4. [Lihat cara mengukurnya (PDF)](docs/Teknologi-Super-Terminal.pdf).
+Written in Rust, and the program is only 4.9 MB. A key you press shows up in the terminal in **0.5 ms**, measured on version 3.4. [See how it was measured (PDF, Indonesian)](docs/Teknologi-Super-Terminal.pdf).
 
-## Pasang di Windows
+## Install on Windows
 
-Siapkan **Windows x64**, Git, Rust stable, Node.js, WebView2 Runtime, dan setidaknya satu CLI agen. Jalankan dari PowerShell.
+You need Windows x64 and at least one agent CLI: Codex, Claude Code or Antigravity. Windows 11 already includes the WebView2 Runtime it uses.
+
+1. Download **Super-Terminal-3.8.1-windows-x64.zip** from the [latest release](https://github.com/DiedrickD/Super-Terminal/releases/latest) and extract it.
+2. Open **Super Terminal Rust.exe**. The program is not code-signed yet, so Windows may warn you. Choose **More info**, then **Run anyway**, or build it yourself below.
+3. Click **+** next to **Akun** (accounts) to sign in, choose a project folder, then click an account to start.
+
+> [!WARNING]
+> **Only use it on projects you trust.** Agents run with full access and don't ask before each command, so they can change or delete files on your PC.
+
+<details>
+<summary>Build from source</summary>
+
+You need Git, Rust stable and Node.js. The script runs the tests before it installs anything.
 
 ```powershell
 git clone https://github.com/DiedrickD/Super-Terminal.git
@@ -84,44 +97,36 @@ npm.cmd ci
 .\scripts\install-rust.ps1 -Run
 ```
 
-Setelah terbuka, klik **Akun → +** untuk masuk, pilih folder proyek, lalu klik akun untuk memulai.
+To build the Android app as well, install JDK 17 or newer, Android SDK Platform 35 and Build-Tools 35.0.0. Run `.\scripts\build-android.ps1` before the install script.
 
-> [!WARNING]
-> **Gunakan hanya pada proyek tepercaya.** Agen berjalan dengan akses penuh tanpa meminta konfirmasi per perintah, jadi bisa mengubah atau menghapus file di PC-mu. [Baca tentang akses dan data](docs/panduan.md#akses-dan-data).
+</details>
 
-## Pakai dari HP Android
+## Use it from an Android phone
 
-### 1. Siapkan PC
+### 1. Prepare your PC
 
-Cukup sekali. Kamu perlu Node.js 20 atau lebih baru dan akun [ngrok](https://ngrok.com/docs/getting-started/) gratis. Ganti `TOKEN_KAMU` dengan token dari [dasbor ngrok](https://dashboard.ngrok.com/get-started/your-authtoken).
+You only do this once. Install [Node.js](https://nodejs.org/) 20 or newer and create a free [ngrok](https://ngrok.com/docs/getting-started/) account. Replace `YOUR_TOKEN` with the token from your [ngrok dashboard](https://dashboard.ngrok.com/get-started/your-authtoken).
 
 ```powershell
 winget install --id 9MVS1J51GMK6 --source msstore
-ngrok config add-authtoken TOKEN_KAMU
+ngrok config add-authtoken YOUR_TOKEN
 ```
 
-Aplikasi Android dibuat dari kode di repo ini. Siapkan JDK 17 atau lebih baru, Android SDK Platform 35, dan Build-Tools 35.0.0, lalu jalankan dari folder `Super-Terminal`. Baris kedua memasang ulang aplikasi Windows beserta aplikasi HP-nya.
+### 2. Connect your phone
 
-```powershell
-.\scripts\build-android.ps1
-.\scripts\install-rust.ps1 -Run
-```
+1. On your PC, press <kbd>F1</kbd>, open **Akses dan notifikasi HP** (phone access), then click **Hubungkan HP** (connect phone). A QR code and a PIN appear.
+2. Scan the QR code with your phone's camera and open the link. If ngrok shows a warning, check the address and choose **Visit Site**.
+3. Tap **Unduh aplikasi** (download) and install the app. Then go back to that page and tap **Buka di aplikasi** (open in the app).
+4. Enter the PIN from your PC and allow notifications.
 
-### 2. Hubungkan HP
+That's it. The phone needs Android 8 or newer. It reconnects by itself while your PC is on, online, and running Super Terminal.
 
-1. Di PC, tekan <kbd>F1</kbd>, buka **Akses dan notifikasi HP**, lalu klik **Hubungkan HP**. QR dan PIN muncul.
-2. Pindai QR dengan kamera HP dan buka tautannya. Kalau ngrok menampilkan peringatan, periksa alamatnya, lalu pilih **Visit Site**.
-3. Ketuk **Unduh aplikasi**, pasang, lalu kembali ke halaman itu dan ketuk **Buka di aplikasi**.
-4. Masukkan PIN dari PC dan izinkan notifikasi.
+### Is the connection safe?
 
-Selesai. HP Android 8 atau lebih baru ini tersambung sendiri selama PC menyala, terhubung ke internet, dan Super Terminal terbuka. [Lihat semua yang bisa dilakukan dari HP](docs/panduan.md#pantau-dan-balas-dari-android).
+Conversations are encrypted from PC to phone with AES-256-GCM, so ngrok can't read them. Your PC opens no router ports. Connecting a phone takes the QR code on your PC's screen and a PIN, which stops working after five wrong tries. The code has not been audited by a third party.
 
-### Apakah koneksinya aman?
+**Anyone who can open the app can give orders to the agents on your PC.** Turn on **Kunci aplikasi** (app lock) in the app's settings. If you lose the phone, click **Putuskan** (disconnect) on your PC and it loses access right away. [Read the details and limits (Indonesian)](docs/panduan.md#keamanan).
 
-Isi percakapan dienkripsi dari PC sampai HP dengan AES-256-GCM, jadi ngrok tidak bisa membacanya. PC tidak membuka port di router. Menghubungkan HP perlu QR dari layar PC dan PIN, yang batal setelah lima kali salah.
+## License
 
-**Siapa pun yang bisa membuka aplikasinya bisa menyuruh agen di PC-mu.** Aktifkan **Kunci aplikasi** di pengaturan HP. Kalau HP hilang, klik **Putuskan** di PC dan aksesnya langsung berhenti. [Baca rincian dan batasannya](docs/panduan.md#keamanan).
-
-## Lisensi
-
-[MIT](LICENSE). Bebas dipakai, diubah, dan dibagikan, asalkan catatan hak cipta dan lisensinya ikut disertakan. Komponen pihak ketiga memakai lisensinya masing-masing.
+[MIT](LICENSE). Use it, change it and share it, as long as you keep the copyright and license notice. Third-party components keep their own licenses.

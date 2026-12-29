@@ -1,6 +1,6 @@
 # Super Terminal 1.1.0 dengan Electron
 
-[← Kembali ke Super Terminal Rust](../README.md)
+[← Kembali ke Super Terminal Rust](../README.id.md)
 
 Panduan ini berlaku untuk aplikasi Electron di folder [app](../app). Pintasannya bernama **Super Terminal**. Untuk versi Rust, buka **Super Terminal Rust** dan ikuti [panduan versi 3.6.4](panduan.md).
 

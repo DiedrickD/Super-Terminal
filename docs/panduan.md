@@ -1,10 +1,10 @@
 # Panduan Super Terminal Rust 3.8.1
 
-[← Kembali ke README](../README.md) · [Akun](#akun-dan-kuota) · [Pindah agen](#berpindah-akun-dan-agen) · [Pekerjaan](#pekerjaan-dan-riwayat) · [Bukti](#bukti-per-percakapan) · [Pintasan](#pintasan) · [Data](#akses-dan-data)
+[← Kembali ke README](../README.id.md) · [Akun](#akun-dan-kuota) · [Pindah agen](#berpindah-akun-dan-agen) · [Pekerjaan](#pekerjaan-dan-riwayat) · [Bukti](#bukti-per-percakapan) · [Pintasan](#pintasan) · [Data](#akses-dan-data)
 
 ## Mulai bekerja
 
-1. Ikuti [cara memasang dari kode sumber](../README.md#pasang-di-windows). Jika memakai ChatGPT, siapkan Codex CLI resmi. Untuk Claude Code dan Antigravity, pastikan perintah `claude.exe` dan `agy.exe` tersedia sesuai layanan yang dipakai.
+1. Ikuti [cara memasang](../README.id.md#pasang-di-windows). Jika memakai ChatGPT, siapkan Codex CLI resmi. Untuk Claude Code dan Antigravity, pastikan perintah `claude.exe` dan `agy.exe` tersedia sesuai layanan yang dipakai.
 2. Klik **+** di samping **Akun** untuk menambah akun atau masuk lagi ke profil lama. Beri tiap profil nama yang mudah disebut saat berpindah lewat chat.
 3. Klik folder di atas daftar akun. Pilih proyek yang sudah dikenal atau **Pilih folder lain…**. Folder ini berlaku untuk terminal baru.
 4. Klik akun untuk membuka terminal terakhirnya. Jika belum ada, Super Terminal membuka terminal baru. Untuk memilih model lebih dulu, gunakan menu **⋯** di baris akun.
@@ -108,7 +108,7 @@ Siapkan Node.js 20 atau lebih baru di `Program Files\nodejs` dan [ngrok](https:/
 3. Kembali ke halaman itu dan ketuk **Buka di aplikasi**, atau buka aplikasi dan pilih **Pindai QR**. Masukkan PIN dari PC. QR hanya berlaku sekali selama 5 menit dan dibatalkan setelah 5 PIN yang salah.
 4. Izinkan notifikasi. Di **Pengaturan** aplikasi, pilih **Izinkan tetap berjalan** supaya HP tidak menunda pemberitahuan.
 
-Tombol unduh memerlukan aplikasi yang sudah dibuat dengan `scripts\build-android.ps1` sebelum `scripts\install-rust.ps1` dijalankan. Perbarui aplikasi dengan berkas dari PC yang sama, karena Android hanya menerima pembaruan dengan tanda tangan yang sama.
+Aplikasi Android sudah termasuk di paket rilis. Jika memasang dari kode sumber, jalankan `scripts\build-android.ps1` sebelum `scripts\install-rust.ps1`. Perbarui aplikasi dengan berkas dari PC yang sama, karena Android hanya menerima pembaruan dengan tanda tangan yang sama.
 
 HP tetap terhubung sampai aksesnya dicabut. HP dan PC tidak perlu memakai Wi-Fi yang sama.
 
