@@ -284,6 +284,14 @@ fn command(req: &Request<'_>) -> Result<(PathBuf, String)> {
         )),
     }
 }
+fn creation_flags(kind: Kind) -> PROCESS_CREATION_FLAGS {
+    let mut flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED;
+    // Windows passes BelowNormal on to children unless they request their own priority.
+    if kind.is_agent() {
+        flags |= BELOW_NORMAL_PRIORITY_CLASS;
+    }
+    flags
+}
 fn spawn(
     console: &Console,
     job: &OwnedHandle,
@@ -323,7 +331,7 @@ fn spawn(
             None,
             None,
             false,
-            EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
+            creation_flags(req.kind),
             Some(block.as_ptr().cast()),
             &HSTRING::from(req.dir),
             &start.StartupInfo,
@@ -565,6 +573,34 @@ pub fn open(req: Request, events: Sender<Event>, sink: Sink) -> Result<Tab> {
 mod tests {
     use super::*;
     use base64::{Engine, engine::general_purpose::STANDARD};
+
+    #[test]
+    fn only_agent_sessions_start_below_normal() {
+        let base = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED;
+        for name in [
+            "codex",
+            "resume",
+            "claude",
+            "claude-continue",
+            "antigravity",
+            "antigravity-continue",
+        ] {
+            let flags = creation_flags(Kind::parse(name).unwrap());
+            assert_eq!(flags, base | BELOW_NORMAL_PRIORITY_CLASS, "{name}");
+        }
+        for name in [
+            "shell",
+            "codex-login-code",
+            "claude-login",
+            "claude-login-console",
+            "claude-login-sso",
+            "antigravity-login",
+            "antigravity-login-code",
+        ] {
+            assert_eq!(creation_flags(Kind::parse(name).unwrap()), base, "{name}");
+        }
+    }
+
     /// Output of a real shell, answered like a renderer that never falls behind.
     struct Shell {
         tab: Tab,

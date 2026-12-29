@@ -2,7 +2,7 @@
 
 Satu jendela untuk semua pekerjaan Codex, Claude Code dan Antigravity CLI di Windows x64: apa yang sedang berjalan, apa yang menunggu kamu, dan apa yang sudah selesai.
 
-## Super Terminal Rust 3.6.3
+## Super Terminal Rust 3.6.4
 
 Panduan bergambar: [docs/Panduan-Super-Terminal.pdf](docs/Panduan-Super-Terminal.pdf). Teknologi dan hasil ukurnya: [docs/Teknologi-Super-Terminal.pdf](docs/Teknologi-Super-Terminal.pdf)
 
@@ -98,6 +98,12 @@ Semua agen yang dibuka dari aplikasi ini bekerja tanpa meminta izin. Codex memak
 ### Notifikasi
 
 Notifikasi Windows muncul setiap kali agen selesai, butuh kamu, atau gagal, berisi prompt terakhir dan hasilnya. Pekerjaan yang selesai di luar aplikasi juga diberitahukan. Terminal yang sedang kamu lihat tidak memunculkannya. Blocker memakai notifikasi peringatan sendiri dan diingatkan lagi tiap 4 jam. Dugaan izin Chrome dan izin folder dibaca dari tulisan di layar terminal, jadi bisa meleset. Antigravity tidak melaporkan status, jadi statusnya bisa terlambat sekitar 30 detik.
+
+### Prioritas CPU
+
+Super Terminal menjalankan Codex, Claude Code, dan Antigravity dengan prioritas CPU `BelowNormal`, termasuk saat melanjutkan percakapan. Proses yang dibuka agen, seperti tes dan kompilasi, mewarisi prioritas itu kecuali jika menentukan prioritas sendiri. Saat CPU sibuk, aplikasi lain mendapat giliran lebih dulu dan tes bisa selesai lebih lama.
+
+Prioritas jendela Super Terminal, proses login, dan PowerShell yang kamu buka langsung tetap seperti biasa.
 
 ### Durasi, RAM, dan SSD terminal
 

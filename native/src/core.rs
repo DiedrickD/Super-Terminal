@@ -898,7 +898,7 @@ impl Engine {
         let open: Vec<_> = self
             .tabs
             .iter()
-            .filter(|(_, t)| t.session.is_none() && !t.kind.is_login() && t.kind != Kind::Shell)
+            .filter(|(_, t)| t.session.is_none() && t.kind.is_agent())
             .filter(|(_, t)| {
                 t.kind != Kind::Codex || !matches!(t.state.as_str(), "" | "open" | "ready")
             })
@@ -1351,7 +1351,7 @@ impl Engine {
         let mut others: Vec<_> = self
             .tabs
             .values()
-            .filter(|t| t.dir == dir && !t.kind.is_login() && t.kind != Kind::Shell)
+            .filter(|t| t.dir == dir && t.kind.is_agent())
             .map(|t| t.kind.provider().title().to_owned())
             .collect();
         others.sort();
@@ -1768,7 +1768,7 @@ impl Engine {
         ensure!(dir.is_dir(), "Pilih folder kerja yang masih tersedia.");
         self.used.insert(dir.clone());
         let home = self.store.home(&account)?;
-        let agent = !kind.is_login() && kind != Kind::Shell;
+        let agent = kind.is_agent();
         let packet = match &ready.packet {
             Some(text) => Some(projects::write_packet(
                 &self.store.base,

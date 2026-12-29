@@ -96,6 +96,9 @@ impl Kind {
     pub fn is_codex(self) -> bool {
         matches!(self, Self::Codex | Self::Resume)
     }
+    pub fn is_agent(self) -> bool {
+        self.is_codex() || matches!(self, Self::Agent(_, Action::Start | Action::Continue))
+    }
     pub fn is_login(self) -> bool {
         matches!(self, Self::CodexLogin | Self::Agent(_, Action::Login(_)))
     }
