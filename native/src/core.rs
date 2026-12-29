@@ -5,6 +5,7 @@ use crate::{
     digest::{self, Digest},
     handoff, journal,
     launcher::{Action, Agent, Kind, Provider},
+    phone::{self, Phone, Status},
     projects::{self, Work},
     proof::{self, Proof},
     pty,
@@ -148,6 +149,7 @@ pub struct Engine {
     next_scan: Instant,
     /// Tab states waiting for a scan, so the notification can show the latest prompt.
     alerts: Vec<(String, String)>,
+    phone: Phone,
     visible: String,
     /// Tab to open when the last Windows notification is clicked.
     target: Option<String>,
@@ -257,6 +259,7 @@ impl Engine {
             scanning: false,
             next_scan: Instant::now(),
             alerts: vec![],
+            phone: Phone::new(),
             visible: String::new(),
             target: None,
             found: None,
@@ -869,6 +872,14 @@ impl Engine {
             let tab = tab.map(|(id, _)| id.clone());
             let seen = tab.as_ref() == Some(&self.visible) && self.sink.focused();
             let reported = tab.is_some() && s.provider != Provider::Antigravity;
+            if !self.smoke && tab.is_some() && !reported {
+                let status = if self.work.blocker(&s).is_some() {
+                    Status::Blocked
+                } else {
+                    Status::Done
+                };
+                self.phone.send(&self.store.base, status, s.provider);
+            }
             if reported || seen || !self.store.config.alerts || self.smoke {
                 continue;
             }
@@ -1116,19 +1127,32 @@ impl Engine {
         self.soon();
         self.publish();
     }
-    /// Silent for the terminal on screen.
+    /// A focused window can still be unattended. Only silence the Windows balloon.
     fn alert(&mut self, id: &str, state: &str) {
         let Some(tab) = self.tabs.get(id) else { return };
-        if tab.state != state
-            || !self.store.config.alerts
-            || self.smoke
-            || (self.visible == id && self.sink.focused())
-        {
+        if tab.state != state || self.smoke {
             return;
         }
         let provider = tab.kind.provider();
         let session = tab.session.as_ref();
         let session = session.and_then(|s| self.work.session(s).ok());
+        if tab.kind.is_agent() && (provider != Provider::Antigravity || state != "done") {
+            let status = match state {
+                "waiting" => Status::Waiting,
+                "error" => Status::Error,
+                _ if session
+                    .as_ref()
+                    .is_some_and(|s| self.work.blocker(s).is_some()) =>
+                {
+                    Status::Blocked
+                }
+                _ => Status::Done,
+            };
+            self.phone.send(&self.store.base, status, provider);
+        }
+        if !self.store.config.alerts || (self.visible == id && self.sink.focused()) {
+            return;
+        }
         let (title, fallback) = match state {
             "waiting" if !tab.why.is_empty() => ("Butuh kamu", tab.why.as_str()),
             "waiting" => ("Butuh kamu", "Agen menunggu jawabanmu."),
@@ -1149,7 +1173,7 @@ impl Engine {
     }
     /// A recap found something only the user can do. Old work stays silent.
     fn ask(&mut self, keys: Vec<String>) {
-        if !self.store.config.alerts || self.smoke {
+        if self.smoke {
             return;
         }
         let found: Vec<_> = keys
@@ -1170,10 +1194,24 @@ impl Engine {
                 || tab
                     .as_ref()
                     .is_some_and(|id| self.tabs[id].state == "running");
-            if seen || replied || codex::now().saturating_sub(s.at) > 3_600_000 {
+            if replied || codex::now().saturating_sub(s.at) > 3_600_000 {
                 continue;
             }
             let entry = self.digest.get(&key).cloned().unwrap_or_default();
+            if let Some(id) = &tab
+                && self.tabs[id].state != "waiting"
+            {
+                if entry.blocker.is_empty() {
+                    self.phone
+                        .send(&self.store.base, Status::Waiting, s.provider);
+                } else if self.work.counts(&s) && self.work.blocker(&s).is_none() {
+                    self.phone
+                        .send(&self.store.base, Status::Blocked, s.provider);
+                }
+            }
+            if seen || !self.store.config.alerts {
+                continue;
+            }
             self.target = tab;
             self.found = None;
             if !entry.blocker.is_empty() {
@@ -1972,6 +2010,19 @@ impl Engine {
                     .rename(&id, &name, d["all"] == true, &self.digest)?;
                 self.publish_work();
             }
+            "phone" => {
+                let action = d.as_str().context("Pilih tindakan untuk HP.")?;
+                match action {
+                    "test" if !self.smoke => {
+                        let (base, tx, reply) = (self.store.base.clone(), self.tx.clone(), c.id);
+                        thread::spawn(move || {
+                            let _ = tx.send(Event::Answer(reply, phone::test(&base)));
+                        });
+                        return Ok(None);
+                    }
+                    _ => return phone::settings(&self.store.base, action).map(Some),
+                }
+            }
             "configure" => {
                 let (writer, model) = (field(d, "writer")?, field(d, "model")?);
                 ensure!(
@@ -2010,6 +2061,13 @@ impl Engine {
                 let why = crate::sessions::clip(&field(d, "why")?, 160);
                 let seen = self.visible == id && self.sink.focused();
                 let tab = self.tabs.get(&id).filter(|t| t.state != "waiting");
+                if let Some(tab) = tab
+                    && tab.kind.is_agent()
+                    && !self.smoke
+                {
+                    self.phone
+                        .send(&self.store.base, Status::Waiting, tab.kind.provider());
+                }
                 if let Some(tab) = tab
                     && self.store.config.alerts
                     && !self.smoke

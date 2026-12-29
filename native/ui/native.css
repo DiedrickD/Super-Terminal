@@ -289,6 +289,15 @@ dialog::backdrop {background:#000000b0}
 #body section {display:flex;flex-direction:column;gap:10px;padding-bottom:16px;border-bottom:1px solid var(--line)}
 #body section:last-child {border:0;padding:0}
 #body section .note {margin:0}
+.phone summary {cursor:pointer;font-size:14px;font-weight:600}
+.phone-body {display:grid;gap:10px;justify-items:start}
+.phone-body h3 {margin-top:12px}
+.phone-body canvas {justify-self:center;max-width:100%;height:auto;image-rendering:pixelated}
+.phone-body code {font:12px var(--mono);overflow-wrap:anywhere;user-select:text}
+.phone-body .size {flex-wrap:wrap;max-width:100%}
+.phone-body {grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;padding:6px 0}
+.phone-body label {max-width:100%}
+.phone-body select {width:100%}
 #form-error {color:var(--bad);font-size:13px;margin-top:12px}
 #buttons {display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 #buttons .left {margin-right:auto}

@@ -165,6 +165,17 @@ window.runSmokeTest=async testAgents=>{
 
     step='settings';
     settings();
+    $('.phone').open=true;
+    await until('phone pairing',()=>$('#body .phone canvas'));
+    const firstTopic=$('#body .phone code').textContent;
+    must(/^st-[a-f0-9]{32}$/.test(firstTopic)&&$('.phone canvas').width>150,'phone QR');
+    await pressText($('.phone'),'Aktifkan notifikasi');
+    await until('phone enabled',()=>$('.phone').textContent.includes('Notifikasi HP aktif'));
+    await pressText($('.phone'),'Matikan notifikasi');
+    await until('phone disabled',()=>$('.phone').textContent.includes('Notifikasi HP mati'));
+    must($('.phone code').textContent===firstTopic,'same subscription');
+    $('.phone').open=false;
+    report.phone=true;
     must($('#body select').options.length===1&&$('#body select').value==='','writer is off by default');
     $('#body input[type=checkbox]').checked=false;
     $('#blocked-since').value='2026-12-24';

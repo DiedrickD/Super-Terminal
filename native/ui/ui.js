@@ -228,6 +228,56 @@ function picker(parent,{accounts=usable(),value,model,change=()=>{}}={}) {
   return {account:()=>who.select.value,model:()=>slot.hidden?'':models.select.value==='?'?typed.value.trim():models.select.value};
 }
 
+function qrCanvas(pixels,title) {
+  const qr=el('canvas'),n=Math.sqrt(pixels.length);
+  qr.width=qr.height=(n+8)*5;
+  qr.setAttribute('aria-label',title);
+  const ctx=qr.getContext('2d');
+  ctx.fillStyle='white';
+  ctx.fillRect(0,0,qr.width,qr.height);
+  ctx.fillStyle='black';
+  for(let i=0;i<pixels.length;i++)if(pixels[i]==='1')ctx.fillRect((4+i%n)*5,(4+Math.floor(i/n))*5,5,5);
+  return qr;
+}
+function phoneSettings() {
+  const section=el('section'),more=el('details','phone'),box=el('div','phone-body');
+  more.append(el('summary','','Notifikasi HP'),box);
+  section.append(more);
+  let busy=false;
+  async function update(action) {
+    if(busy)return;
+    busy=true;
+    try {
+      const data=await api.phone(action);
+      if(!more.isConnected||!more.open)return;
+      if(action==='test')return notice('ntfy menerima tes. Cek notifikasi di HP.');
+      const {topic,pixels,enabled}=data;
+      const qr=qrCanvas(pixels,'Kode QR langganan ntfy di Android');
+      const row=el('div','size');
+      row.append(button('Kirim tes','',()=>update('test')),
+        button(enabled?'Matikan notifikasi':'Aktifkan notifikasi','',()=>update(enabled?'disable':'enable')));
+      const rotate=button('Ganti topik','',()=>{
+        const confirm=button('Ya, ganti topik','',()=>update('rotate'));
+        notice('Notifikasi akan mati sampai kamu berlangganan lagi.',confirm,true);
+      },'link');
+      const topicRow=el('div','size');
+      topicRow.append(el('code','',topic),rotate);
+      box.replaceChildren(
+        el('h3','',enabled?'Notifikasi HP aktif':'Notifikasi HP mati'),
+        el('p','note','Pasang ntfy dan izinkan notifikasi. Di Android, pindai QR. Di iPhone atau jika pemindaian gagal, tekan + di ntfy lalu masukkan topik ini di ntfy.sh.'),
+        qr,topicRow,
+        el('p','note','Rahasiakan topik. Siapa pun yang mengetahuinya bisa membaca dan mengirim pesan. Hanya nama agen dan status yang dikirim.'),
+        row,el('p','note','Perubahan HP langsung berlaku, termasuk saat jendela PC sedang aktif.'));
+      $('#notice').hidden=true;
+    } finally {busy=false;}
+  }
+  more.ontoggle=fire(async()=>{
+    box.replaceChildren();
+    if(more.open)await update('show');
+  });
+  return section;
+}
+
 function settings(suggest) {
   const body=modal('Pengaturan',{key:'settings',ok:'Simpan',submit:()=>api.configure({
     writer:pick.account(),model:pick.model(),alerts:alerts.checked,blockedSince:since.value,tools:tools.checked,motion:motion.checked
@@ -257,5 +307,5 @@ function settings(suggest) {
   for(const [name,key] of [['Lompat cepat','Ctrl+Shift+K'],['Pindah ke akun ke-1 sampai 9','Alt+1…9'],['Terminal baru di akun aktif','Ctrl+Shift+T'],['Terminal berikutnya','Ctrl+Tab'],['Semua pekerjaan','Ctrl+Shift+H'],['Riwayat','Ctrl+Shift+Y'],['Yang butuh kamu','Ctrl+Shift+J'],['Cari','Ctrl+Shift+F'],
     ['Tutup terminal','Ctrl+Shift+W'],['Buka PowerShell','Ctrl+Shift+P'],
     ['Salin / tempel','Ctrl+C / V'],['Sembunyikan panel kiri','Ctrl+Shift+B']])keys.append(el('span','',name),el('kbd','',key));
-  body.append(recap,general,access,more,el('p','note','Super Terminal '+init.app+(state.version?' · Codex '+state.version:'')));
+  body.append(phoneSettings(),recap,general,access,more,el('p','note','Super Terminal '+init.app+(state.version?' · Codex '+state.version:'')));
 }

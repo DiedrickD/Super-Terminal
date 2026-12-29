@@ -25,6 +25,7 @@ fn fixture() -> (Scratch, Engine) {
         scanning: false,
         next_scan: Instant::now(),
         alerts: vec![],
+        phone: Phone::new(),
         visible: String::new(),
         target: None,
         found: None,
