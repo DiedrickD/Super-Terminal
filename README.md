@@ -11,7 +11,7 @@
   <a href="docs/panduan.md">Panduan lengkap</a>
 </p>
 
-<p align="center"><img src="docs/images/super-terminal.webp" alt="Super Terminal di Windows dengan kuota empat akun, daftar pekerjaan, dan animasi lubang hitam, di samping aplikasi Android yang menampilkan dua pekerjaan yang butuh jawaban"></p>
+<p align="center"><img src="docs/images/super-terminal.webp" alt="Super Terminal di Windows dengan kuota empat akun dan daftar pekerjaan, di samping aplikasi Android yang menampilkan dua pekerjaan yang butuh jawaban"></p>
 
 <p align="center"><sub>Akun dan pekerjaan di semua gambar memakai data contoh.</sub></p>
 
@@ -21,7 +21,6 @@
 - **[Jawab agen dari HP.](#jawab-agen-dari-hp)** Beri izin, balas, atau mulai tugas baru dari mana saja. Isinya terenkripsi dari PC sampai HP.
 - **[Tahu siapa yang menunggumu.](#tahu-siapa-yang-menunggumu)** Percakapan dari semua agen dan akun berkumpul di satu daftar.
 - **[Minta bukti, bukan janji.](#minta-bukti-bukan-janji)** Agen melampirkan gambar sebelum dan sesudah, lalu Super Terminal menjadikannya PDF.
-- **[Ada lubang hitamnya.](#lubang-hitam-yang-mengikuti-kerjamu)** Setiap terminal terbuka menjadi bintang yang mengorbitnya.
 - **[Ringan dan cepat.](#ringan-dan-cepat)** Ditulis dengan Rust. Berkas programnya 4,9 MB.
 
 ## Pindah agen lewat chat
@@ -103,16 +102,6 @@ Buka beberapa terminal di folder yang sama, lalu beri tiap agen peran yang berbe
 | **Antigravity** | Setelah perbaikan siap, uji lewat browser. Bandingkan isi tabel sebelum dan sesudah. Cek juga daftar kosong. |
 
 Kamu yang menentukan pembagiannya. Kalau dua agen perlu mengedit file yang sama, jalankan bergiliran atau gunakan Git worktree terpisah.
-
-## Lubang hitam yang mengikuti kerjamu
-
-<p align="center"><img src="docs/images/lubang-hitam.webp" width="720" alt="Lubang hitam dari karakter ASCII runtuh, meledak menjadi supernova, lalu terbentuk lagi"></p>
-
-Ini bukan video. Kartu grafismu menghitung jalur cahaya yang dibelokkan lubang hitam, lalu menggambarnya sebagai karakter.
-
-Setiap bintang yang mengorbit adalah satu terminal. Bintangnya melesat saat agen bekerja dan berubah kuning saat agen menunggumu. Klik lubang hitamnya untuk memicu supernova.
-
-Animasinya memakai sekitar 10% dari satu inti CPU dan berhenti saat jendela diperkecil. Kamu bisa mematikannya di **Pengaturan**.
 
 ## Ringan dan cepat
 
