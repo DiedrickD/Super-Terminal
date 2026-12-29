@@ -256,6 +256,6 @@ function settings(suggest) {
   more.append(el('summary','','Pintasan keyboard'),keys);
   for(const [name,key] of [['Lompat cepat','Ctrl+Shift+K'],['Pindah ke akun ke-1 sampai 9','Alt+1…9'],['Terminal baru di akun aktif','Ctrl+Shift+T'],['Terminal berikutnya','Ctrl+Tab'],['Semua pekerjaan','Ctrl+Shift+H'],['Riwayat','Ctrl+Shift+Y'],['Yang butuh kamu','Ctrl+Shift+J'],['Cari','Ctrl+Shift+F'],
     ['Tutup terminal','Ctrl+Shift+W'],['Buka PowerShell','Ctrl+Shift+P'],
-    ['Salin / tempel','Ctrl+Shift+C / V'],['Sembunyikan panel kiri','Ctrl+Shift+B']])keys.append(el('span','',name),el('kbd','',key));
+    ['Salin / tempel','Ctrl+C / V'],['Sembunyikan panel kiri','Ctrl+Shift+B']])keys.append(el('span','',name),el('kbd','',key));
   body.append(recap,general,access,more,el('p','note','Super Terminal '+init.app+(state.version?' · Codex '+state.version:'')));
 }

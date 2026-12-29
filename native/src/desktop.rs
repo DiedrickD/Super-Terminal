@@ -19,10 +19,6 @@ use std::{
     time::{Duration, Instant},
 };
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
-use windows::Win32::{
-    Foundation::HGLOBAL,
-    System::{DataExchange::*, Memory::*},
-};
 use windows::{
     Win32::{
         Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
@@ -262,38 +258,6 @@ pub fn browse(url: &str) -> Result<()> {
     };
     ensure!(result.0 as isize > 32, "Browser gagal dibuka.");
     Ok(())
-}
-
-pub fn clipboard_text() -> Result<String> {
-    unsafe {
-        const UNICODE_TEXT: u32 = 13;
-        OpenClipboard(None).context("Clipboard sedang digunakan. Coba lagi.")?;
-        let text = (|| -> Result<String> {
-            let h = HGLOBAL(
-                GetClipboardData(UNICODE_TEXT)
-                    .context("Clipboard tidak memuat teks.")?
-                    .0,
-            );
-            let words = GlobalSize(h) / 2;
-            ensure!(
-                words > 0 && words <= 1048577,
-                "Teks terlalu panjang untuk ditempel."
-            );
-            let ptr = GlobalLock(h).cast::<u16>();
-            ensure!(!ptr.is_null(), "Clipboard tidak bisa dibaca.");
-            let data = std::slice::from_raw_parts(ptr, words);
-            let end = data.iter().position(|&v| v == 0).unwrap_or(words);
-            let text = String::from_utf16_lossy(&data[..end]);
-            let _ = GlobalUnlock(h);
-            ensure!(
-                text.len() <= 1048576,
-                "Teks terlalu panjang untuk ditempel."
-            );
-            Ok(text)
-        })();
-        let _ = CloseClipboard();
-        text
-    }
 }
 
 fn folder(hwnd: HWND) -> Result<Option<PathBuf>> {

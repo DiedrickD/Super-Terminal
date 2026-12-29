@@ -48,15 +48,16 @@ window.runSmokeTest=async testAgents=>{
     dialog.close();
     onState({...original,accounts:original.accounts.map(p=>({...p,status:'ready'}))});
     step='work list';
+    const listTime=Date.now(),fiveDaysAgo=listTime-5*86400000;
     const row=(id,status,more={})=>({key:'claude:'+id,provider:'claude',account:'claude',title:'Judul '+id,project:'Toko',status,
-      now:'Posisi '+id,next:'',fresh:true,manual:false,note:'',prompt:'prompt '+id,answered:true,at:Date.now()-600000,folder:'C:\\x',gone:false,...more});
+      now:'Posisi '+id,next:'',fresh:true,manual:false,note:'',prompt:'prompt '+id,answered:true,at:listTime-600000,folder:'C:\\x',gone:false,...more});
     work={...savedWork,rows:[row('a','waiting'),row('b','open',{next:'Uji bayar'}),row('c','done'),row('d','chat',{project:'Lainnya',title:'Sapaan unik'}),
-      row('e','open',{answered:false,at:Date.now(),fresh:false}),row('f','waiting',{at:Date.now()-5*86400000,project:'Laporan'}),
+      row('e','open',{answered:false,at:listTime,fresh:false}),row('f','waiting',{at:fiveDaysAgo,project:'Laporan'}),
       ...Array.from({length:9},(_,i)=>row('z'+i,'open'))]};
     loaded=true;
     drawWork();
     must(kinds()==='run,need,open,done','newest first '+kinds());
-    must(headings().startsWith('Hari ini,')&&headings().endsWith(','+date(Date.now()-5*86400000))&&[...document.querySelectorAll('.row')].at(-1).dataset.key==='claude:f','day headings '+headings());
+    must(headings().startsWith('Hari ini,')&&headings().endsWith(','+date(fiveDaysAgo))&&[...document.querySelectorAll('.row')].at(-1).dataset.key==='claude:f','day headings '+headings());
     must($('.badge:not(.stuck)').textContent==='1','badge');
     rowOf('claude:c').ask='Izinkan debug Chrome';
     drawWork();
@@ -249,6 +250,25 @@ window.runSmokeTest=async testAgents=>{
     }
     await until('Shift+Enter produces Ctrl+J followed by plain Enter',()=>has('KEYS=10,13,Control,J'));
     report.shiftEnter=true;
+
+    step='copy and paste keys';
+    // Stand-ins, so the clipboard of the user stays as it is.
+    const real=[copySelected,pasteSelected],used=[],sent=[];
+    copySelected=()=>{used.push('copy');t.term.clearSelection();};
+    pasteSelected=()=>used.push('paste');
+    const watch=t.term.onData(s=>sent.push(s));
+    const press=(key,keyCode,more)=>t.term.textarea.dispatchEvent(new KeyboardEvent('keydown',{key,keyCode,bubbles:true,cancelable:true,...more}));
+    press('v',86,{ctrlKey:true});
+    press('Insert',45,{shiftKey:true});
+    t.term.select(0,0,3);
+    press('c',67,{ctrlKey:true});
+    press('c',67,{ctrlKey:true,repeat:true});
+    must(used.join()==='paste,paste,copy'&&!sent.length,'keys '+used+' '+JSON.stringify(sent));
+    press('c',67,{ctrlKey:true});
+    must(used.length===3&&sent.length===1,'Ctrl+C without a selection stops the program');
+    watch.dispose();
+    [copySelected,pasteSelected]=real;
+    report.clipboardKeys=true;
 
     // Send the same signals as Codex through real ConPTY, without a model call.
     const signal=status=>t.term.input("[Console]::Write([string][char]27+']7501;state="+status+":app=codex'+[char]7)\r",true);
