@@ -93,6 +93,7 @@ fn size(cols: u64, rows: u64) -> COORD {
     }
 }
 
+type RawProc = unsafe extern "system" fn() -> isize;
 type Create = unsafe extern "system" fn(COORD, HANDLE, HANDLE, u32, *mut HPCON) -> HRESULT;
 type Resize = unsafe extern "system" fn(HPCON, COORD) -> HRESULT;
 type Close = unsafe extern "system" fn(HPCON);
@@ -113,15 +114,18 @@ impl Host {
         unsafe {
             let lib = LoadLibraryW(&HSTRING::from(dll.as_path())).ok()?;
             Some(Self {
-                create: transmute::<_, Create>(GetProcAddress(
+                create: transmute::<RawProc, Create>(GetProcAddress(
                     lib,
                     s!("ConptyCreatePseudoConsole"),
                 )?),
-                resize: transmute::<_, Resize>(GetProcAddress(
+                resize: transmute::<RawProc, Resize>(GetProcAddress(
                     lib,
                     s!("ConptyResizePseudoConsole"),
                 )?),
-                close: transmute::<_, Close>(GetProcAddress(lib, s!("ConptyClosePseudoConsole"))?),
+                close: transmute::<RawProc, Close>(GetProcAddress(
+                    lib,
+                    s!("ConptyClosePseudoConsole"),
+                )?),
             })
         }
     }

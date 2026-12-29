@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::{
     borrow::Cow,
+    cmp::Reverse,
     collections::{HashMap, HashSet},
     fs,
     io::{Read, Seek, SeekFrom},
@@ -294,7 +295,7 @@ const PATH_END: &[u8] = b"\"'<>|?*`,;()[]{}$";
 /// Whether raw text starts with `root` and a separator. Any run of slashes is one separator.
 /// Letters outside ASCII are left to the exact comparison.
 fn below(mut data: &[u8], root: &str) -> bool {
-    for b in root.bytes().chain([b'/']) {
+    for b in root.bytes().chain(std::iter::once(b'/')) {
         if b == b'/' {
             let n = data
                 .iter()
@@ -572,7 +573,7 @@ fn list(provider: Provider, home: &Path, since: u64, cache: &Cache) -> Home {
             (at >= since).then_some((at, len, id, path))
         })
         .collect();
-    recent.sort_by(|a, b| b.0.cmp(&a.0));
+    recent.sort_by_key(|entry| Reverse(entry.0));
     recent.truncate(PER_HOME * 2);
     Home {
         known,
@@ -723,7 +724,7 @@ pub fn scan(
         collect(provider, account, home, cache, &mut used, &mut out);
     }
     cache.tails.retain(|path, _| used.contains(path));
-    out.sort_by(|a, b| b.at.cmp(&a.at));
+    out.sort_by_key(|session| Reverse(session.at));
     out
 }
 

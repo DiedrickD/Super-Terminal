@@ -62,7 +62,10 @@ fn bytes(format: u32, limit: usize) -> Result<Vec<u8>> {
     unsafe {
         let h = HGLOBAL(data(format)?.0);
         let size = GlobalSize(h);
-        ensure!(size > 0 && size <= limit, "Isi clipboard terlalu besar untuk ditempel.");
+        ensure!(
+            size > 0 && size <= limit,
+            "Isi clipboard terlalu besar untuk ditempel."
+        );
         let ptr = GlobalLock(h).cast::<u8>();
         ensure!(!ptr.is_null(), "Clipboard tidak bisa dibaca.");
         let copy = std::slice::from_raw_parts(ptr, size).to_vec();
@@ -72,10 +75,14 @@ fn bytes(format: u32, limit: usize) -> Result<Vec<u8>> {
 }
 fn text() -> Result<String> {
     let raw = bytes(UNICODE_TEXT, MAX_TEXT * 2 + 2)?;
-    let words = raw.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let (pairs, _) = raw.as_chunks::<2>();
+    let words = pairs.iter().copied().map(u16::from_le_bytes);
     let words: Vec<u16> = words.take_while(|&v| v != 0).collect();
     let text = String::from_utf16_lossy(&words);
-    ensure!(text.len() <= MAX_TEXT, "Teks terlalu panjang untuk ditempel.");
+    ensure!(
+        text.len() <= MAX_TEXT,
+        "Teks terlalu panjang untuk ditempel."
+    );
     Ok(text)
 }
 fn files() -> Result<Vec<String>> {
@@ -112,7 +119,9 @@ fn encode(image: HBITMAP) -> Result<Vec<u8>> {
         stream.Seek(0, STREAM_SEEK_END, Some(&mut size))?;
         stream.Seek(0, STREAM_SEEK_SET, None)?;
         let mut png = vec![0u8; size as usize];
-        stream.Read(png.as_mut_ptr().cast(), size as u32, None).ok()?;
+        stream
+            .Read(png.as_mut_ptr().cast(), size as u32, None)
+            .ok()?;
         Ok(png)
     }
 }
@@ -132,7 +141,10 @@ fn content() -> Result<Content> {
     {
         return Ok(Content::Png(image));
     }
-    ensure!(has(BITMAP), "Clipboard tidak berisi teks, gambar, atau file.");
+    ensure!(
+        has(BITMAP),
+        "Clipboard tidak berisi teks, gambar, atau file."
+    );
     encode(HBITMAP(data(BITMAP)?.0)).map(Content::Png)
 }
 
@@ -141,7 +153,11 @@ fn clean(dir: &Path) {
     for f in fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = f.file_name();
         let name = name.to_string_lossy();
-        let old = f.metadata().ok().filter(|m| m.is_file()).and_then(|m| m.modified().ok());
+        let old = f
+            .metadata()
+            .ok()
+            .filter(|m| m.is_file())
+            .and_then(|m| m.modified().ok());
         let old = old.and_then(|t| SystemTime::now().duration_since(t).ok());
         if name.starts_with("gambar-") && name.ends_with(".png") && old.is_some_and(|a| a > KEEP) {
             let _ = fs::remove_file(f.path());
@@ -260,11 +276,17 @@ mod tests {
 
         fill(&|| {
             // DROPFILES: offset of the names, a point, and two flags. The last one says UTF-16.
-            let mut raw: Vec<u8> = [20u32, 0, 0, 0, 1].iter().flat_map(|v| v.to_le_bytes()).collect();
+            let mut raw: Vec<u8> = [20u32, 0, 0, 0, 1]
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect();
             raw.extend(utf16("C:\\satu.png\0C:\\dua kata.pdf\0\0"));
             put(FILES, &raw);
         });
-        assert_eq!(read(&tmp.0).unwrap(), ["C:\\satu.png", "\"C:\\dua kata.pdf\""]);
+        assert_eq!(
+            read(&tmp.0).unwrap(),
+            ["C:\\satu.png", "\"C:\\dua kata.pdf\""]
+        );
 
         fill(&image);
         let list = read(&tmp.0).unwrap();
