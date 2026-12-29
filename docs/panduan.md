@@ -112,6 +112,10 @@ Tombol unduh memerlukan aplikasi yang sudah dibuat dengan `scripts\build-android
 
 HP tetap terhubung sampai aksesnya dicabut. HP dan PC tidak perlu memakai Wi-Fi yang sama.
 
+| Sekarang | Percakapan | Terminal |
+|---|---|---|
+| ![Layar Sekarang dengan pekerjaan terblokir dan pertanyaan agen beserta tombol pilihannya](images/hp-sekarang.png) | ![Percakapan dengan prompt di gelembung kanan dan jawaban akhir Codex di kartu bertanda centang](images/hp-percakapan.png) | ![Layar terminal Codex di HP dengan prompt di panel abu-abu](images/hp-terminal.png) |
+
 | Di HP | Gunanya |
 |---|---|
 | **Sekarang** | Yang butuh jawabanmu, yang sedang berjalan, dan hasil baru. Geser ke kanan untuk menandai selesai atau ke kiri untuk **Lanjut nanti**. |
