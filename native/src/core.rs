@@ -76,6 +76,20 @@ struct Login {
 }
 /// Sent when the user reports that a blocker is gone. The interface sends the same text to an open terminal.
 const UNBLOCKED: &str = "Penghalang yang terakhir kamu sebut sudah saya bereskan. Cek lagi aksesnya, lalu lanjutkan pekerjaan yang tertahan. Kalau masih terhalang, sebutkan persisnya apa yang kurang.";
+/// Sent to conversations that are opened again after the app was restarted.
+const RESTARTED: &str = "Super Terminal baru saja dimulai ulang, jadi perintah yang tadi berjalan di sini terputus. Lanjutkan pekerjaan yang belum selesai. Cek dulu hasil yang sudah tersimpan dan ulangi hanya bagian yang belum selesai.";
+/// Conversations to open again, as a list of keys. The list is used once.
+fn again(base: &Path) -> Vec<String> {
+    let file = base.join("lanjut.json");
+    let Ok(text) = fs::read(&file) else {
+        return vec![];
+    };
+    // A list that stays would send the same request at every start.
+    if fs::remove_file(&file).is_err() {
+        return vec![];
+    }
+    serde_json::from_slice(&text).unwrap_or_default()
+}
 struct Opening {
     data: Value,
     account: String,
@@ -1771,10 +1785,15 @@ impl Engine {
         let mut prompt = packet
             .as_ref()
             .map(|f| projects::opening_prompt(&project, f));
-        if d["unblocked"] == true && (session.is_some() || prompt.is_some()) {
+        let note = match (&d["unblocked"], &d["restarted"]) {
+            (Value::Bool(true), _) => Some(UNBLOCKED),
+            (_, Value::Bool(true)) => Some(RESTARTED),
+            _ => None,
+        };
+        if let Some(note) = note.filter(|_| session.is_some() || prompt.is_some()) {
             let text = prompt.get_or_insert_default();
             text.push_str(if text.is_empty() { "" } else { " " });
-            text.push_str(UNBLOCKED);
+            text.push_str(note);
         }
         let want = (agent && source.is_none() && d["proof"] == true).then(|| d["pdf"] == true);
         let known = session.as_ref();
@@ -1849,7 +1868,7 @@ impl Engine {
                 return Ok(Some(json!({
                     "state":self.snapshot(), "edge":codex::edge().is_some(), "version":self.version,
                     "smoke":self.smoke, "app":env!("CARGO_PKG_VERSION"), "work":self.work.state(&self.digest),
-                    "proof":self.proof.state(),
+                    "proof":self.proof.state(), "again":again(&self.store.base),
                     "smokeAgents":self.smoke && std::env::var_os("ST_TEST_AGENTS").is_some()
                 })));
             }
@@ -2090,7 +2109,13 @@ impl Engine {
                     !self.smoke && self.tabs.contains_key(&id),
                     "Pilih terminal aktif."
                 );
-                return Ok(Some(json!(crate::desktop::clipboard_text()?)));
+                let (dir, tx, reply) = (self.store.base.join("tempel"), self.tx.clone(), c.id);
+                // Saving a large screenshot must not hold up the terminals.
+                thread::spawn(move || {
+                    let result = crate::clipboard::read(&dir).map(|v| json!(v));
+                    let _ = tx.send(Event::Answer(reply, result));
+                });
+                return Ok(None);
             }
             "terminalMemory" => {
                 let id = field(d, "id")?;

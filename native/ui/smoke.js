@@ -250,6 +250,25 @@ window.runSmokeTest=async testAgents=>{
     await until('Shift+Enter produces Ctrl+J followed by plain Enter',()=>has('KEYS=10,13,Control,J'));
     report.shiftEnter=true;
 
+    step='copy and paste keys';
+    // Stand-ins, so the clipboard of the user stays as it is.
+    const real=[copySelected,pasteSelected],used=[],sent=[];
+    copySelected=()=>{used.push('copy');t.term.clearSelection();};
+    pasteSelected=()=>used.push('paste');
+    const watch=t.term.onData(s=>sent.push(s));
+    const press=(key,keyCode,more)=>t.term.textarea.dispatchEvent(new KeyboardEvent('keydown',{key,keyCode,bubbles:true,cancelable:true,...more}));
+    press('v',86,{ctrlKey:true});
+    press('Insert',45,{shiftKey:true});
+    t.term.select(0,0,3);
+    press('c',67,{ctrlKey:true});
+    press('c',67,{ctrlKey:true,repeat:true});
+    must(used.join()==='paste,paste,copy'&&!sent.length,'keys '+used+' '+JSON.stringify(sent));
+    press('c',67,{ctrlKey:true});
+    must(used.length===3&&sent.length===1,'Ctrl+C without a selection stops the program');
+    watch.dispose();
+    [copySelected,pasteSelected]=real;
+    report.clipboardKeys=true;
+
     // Send the same signals as Codex through real ConPTY, without a model call.
     const signal=status=>t.term.input("[Console]::Write([string][char]27+']7501;state="+status+":app=codex'+[char]7)\r",true);
     const header=$('.term.on');

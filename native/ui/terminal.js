@@ -316,7 +316,7 @@ async function openTab(options) {
   finally {if(options.session)starting.delete(once);}
 }
 async function launch(options) {
-  const {kind,account:id,model='',session,folder,name,unblocked=false,proof=false,pdf=false}=options;
+  const {kind,account:id,model='',session,folder,name,unblocked=false,restarted=false,proof=false,pdf=false}=options;
   const p=account(id);
   if(!p||p.removing||state.login?.id===p.id)throw new Error('Akun ini sedang masuk atau keluar. Tunggu sebentar, lalu coba lagi.');
   await ensureRuntime();
@@ -366,6 +366,17 @@ async function launch(options) {
         }
         return false;
       }
+      // As in Windows Terminal: Ctrl+C copies a selection and otherwise stops the program.
+      const ctrl=e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey,key=e.key.toLowerCase();
+      const paste=ctrl&&key==='v'||e.shiftKey&&!e.ctrlKey&&!e.altKey&&e.key==='Insert';
+      const first=e.type==='keydown'&&!e.repeat;
+      // Holding the keys must not stop the program once the selection is gone.
+      if (first)t.copying=ctrl&&key==='c'&&term.hasSelection();
+      if (paste || ctrl&&key==='c'&&t.copying) {
+        e.preventDefault();
+        if (first)(paste?pasteSelected:copySelected)();
+        return false;
+      }
       if (e.altKey && !e.ctrlKey && /^[1-9]$/.test(e.key)) return false;
       if (e.ctrlKey && (['Tab','-','=','+','0'].includes(e.key) ||
         (e.shiftKey && ['t','p','b','w','c','v','h','j','f','k','y'].includes(e.key.toLowerCase()))))return false;
@@ -377,7 +388,7 @@ async function launch(options) {
       else pasteSelected();
     });
     const {cols,rows}=term;
-    const opened=await api.open({id:t.id,account:p.id,kind,model,session,folder,unblocked,proof,pdf,cols,rows});
+    const opened=await api.open({id:t.id,account:p.id,kind,model,session,folder,unblocked,restarted,proof,pdf,cols,rows});
     if(!panes.has(t.id))return;
     t.dir=opened.dir;
     t.opening=false;
@@ -402,7 +413,7 @@ function ended(t,message) {
   const box=el('div','ended',message),again=button('Buka lagi','rotate-cw',()=>{
     const {options}=t;
     dispose(t);
-    return openTab({...options,unblocked:false,folder:t.dir,session:rowOf(t.session)?t.session:options.session});
+    return openTab({...options,unblocked:false,restarted:false,folder:t.dir,session:rowOf(t.session)?t.session:options.session});
   });
   box.append(again,hint(button('','x',()=>dispose(t),'icon'),'Tutup terminal'));
   t.node.append(box);
@@ -462,8 +473,13 @@ async function pasteSelected() {
   if(!tab||tab.exited)return;
   focusTerminal();
   try{
-    const value=await api.paste(tab.id);
-    if(tab===selected()&&!tab.exited)tab.term.paste(value);
+    const items=await api.paste(tab.id);
+    for(const [i,value] of items.entries()) {
+      // Give the agent time to attach one image before the next arrives.
+      if(i)await new Promise(done=>setTimeout(done,250));
+      if(tab!==selected()||tab.exited)return;
+      tab.term.paste(i?' '+value:value);
+    }
   }catch(e){notice(e.message)}
 }
 function cycle() {
@@ -483,6 +499,20 @@ function nextAttention() {
 function toggleSide() {
   document.body.classList.toggle('collapse');
   fit();focusTerminal();
+}
+/** Open the conversations that were running before a planned restart, and let them go on. */
+async function reopen(keys) {
+  for(const key of keys) {
+    let r,p;
+    // The history and the accounts are still being read right after the start.
+    for(let n=0;n<120&&!(r&&p);n++) {
+      if(n)await new Promise(done=>setTimeout(done,500));
+      r=rowOf(key);
+      p=r&&usable().find(a=>a.id===r.account);
+    }
+    if(!r||!p){notice('Satu percakapan belum bisa dibuka lagi. Buka dari Pekerjaan.');continue;}
+    if(!tabOf(key))await openTab({kind:'agent',account:p.id,model:modelOf(p.id),session:key,name:r.title,restarted:true});
+  }
 }
 function onState(next) {
   const hadLogin=state?.login;
@@ -570,6 +600,7 @@ document.addEventListener('keydown',e=>{
   space.nova();
   api.ready();
   if(!loaded)api.work().catch(failed);
+  if(init.again.length)reopen(init.again).catch(failed);
   setTimeout(()=>readStorage().catch(()=>{}),init.smoke?0:8000);
   setInterval(()=>{if(!document.hidden)readStorage().catch(()=>{});},30*60000);
   if(init.smoke)window.runSmokeTest(init.smokeAgents);

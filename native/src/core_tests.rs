@@ -381,3 +381,15 @@ fn api_accounts_are_configured_for_keys_and_rejected_drafts_disappear() {
     app.handle(Event::KeyLogin(id.clone(), Err(anyhow::anyhow!("ditolak"))));
     assert!(app.store.index(&id).is_err());
 }
+
+#[test]
+fn conversations_are_opened_again_only_once() {
+    let (dir, _app) = fixture();
+    let file = dir.0.join("lanjut.json");
+    assert!(again(&dir.0).is_empty());
+    fs::write(&file, r#"["claude:a","codex:b"]"#).unwrap();
+    assert_eq!(again(&dir.0), ["claude:a", "codex:b"]);
+    assert!(!file.exists() && again(&dir.0).is_empty());
+    fs::write(&file, "rusak").unwrap();
+    assert!(again(&dir.0).is_empty() && !file.exists());
+}

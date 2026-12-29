@@ -2,7 +2,7 @@
 
 Satu jendela untuk semua pekerjaan Codex, Claude Code dan Antigravity CLI di Windows x64: apa yang sedang berjalan, apa yang menunggu kamu, dan apa yang sudah selesai.
 
-## Super Terminal Rust 3.5.1
+## Super Terminal Rust 3.6.3
 
 Panduan bergambar: [docs/Panduan-Super-Terminal.pdf](docs/Panduan-Super-Terminal.pdf). Teknologi dan hasil ukurnya: [docs/Teknologi-Super-Terminal.pdf](docs/Teknologi-Super-Terminal.pdf)
 
@@ -128,7 +128,8 @@ Satu menit setelah dibuka, aplikasi menghapus sendiri sisa unduhan plugin yang t
 | Ctrl+Shift+P | PowerShell |
 | Ctrl+Shift+W | Tutup terminal |
 | Ctrl+Shift+B | Sembunyikan panel kiri |
-| Ctrl+Shift+C / V | Salin / tempel |
+| Ctrl+C | Salin teks yang dipilih. Tanpa pilihan, menghentikan program |
+| Ctrl+V | Tempel teks, gambar, atau file. Klik kanan, Shift+Insert dan Ctrl+Shift+V juga bisa |
 | Ctrl + / - / 0 | Ukuran tulisan |
 
 ### Data
