@@ -2,6 +2,7 @@
 name = "super-terminal"
 version = "3.8.1"
 edition = "2024"
+license = "MIT"
 publish = false
 
 [dependencies]

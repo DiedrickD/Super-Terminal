@@ -191,6 +191,10 @@ Isi percakapan dienkripsi dari PC sampai HP dengan AES-256-GCM. ngrok hanya mene
 
 Risiko terbesarnya ada di HP itu sendiri. **Siapa pun yang bisa membuka aplikasinya bisa menyuruh agen di PC-mu.** Aktifkan **Kunci aplikasi** di pengaturan HP. Kalau HP hilang, klik **Putuskan** di PC dan aksesnya langsung berhenti. [Baca rincian dan batasannya](docs/panduan.md#keamanan).
 
+## Lisensi
+
+Super Terminal memakai [lisensi MIT](LICENSE). Kamu bebas memakai, mengubah, dan membagikannya, termasuk untuk keperluan komersial, asalkan catatan hak cipta dan lisensinya ikut disertakan. Font, ikon, dan komponen pihak ketiga tetap memakai lisensinya masing-masing.
+
 ---
 
 [Dokumentasi dan pintasan](docs/panduan.md) · [Teknologi dan pengukuran versi 3.4 (PDF)](docs/Teknologi-Super-Terminal.pdf) · [Panduan Electron 1.1.0](docs/electron.md) · [Audit versi 2.x](AUDIT-RUST.md)

@@ -3,6 +3,7 @@
   "productName": "Super Terminal",
   "description": "Terminal Windows untuk Codex, Antigravity CLI dan Claude Code",
   "version": "1.1.0",
+  "license": "MIT",
   "private": true,
   "main": "app/main.cjs",
   "scripts": {
