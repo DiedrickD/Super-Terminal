@@ -48,15 +48,16 @@ window.runSmokeTest=async testAgents=>{
     dialog.close();
     onState({...original,accounts:original.accounts.map(p=>({...p,status:'ready'}))});
     step='work list';
+    const listTime=Date.now(),fiveDaysAgo=listTime-5*86400000;
     const row=(id,status,more={})=>({key:'claude:'+id,provider:'claude',account:'claude',title:'Judul '+id,project:'Toko',status,
-      now:'Posisi '+id,next:'',fresh:true,manual:false,note:'',prompt:'prompt '+id,answered:true,at:Date.now()-600000,folder:'C:\\x',gone:false,...more});
+      now:'Posisi '+id,next:'',fresh:true,manual:false,note:'',prompt:'prompt '+id,answered:true,at:listTime-600000,folder:'C:\\x',gone:false,...more});
     work={...savedWork,rows:[row('a','waiting'),row('b','open',{next:'Uji bayar'}),row('c','done'),row('d','chat',{project:'Lainnya',title:'Sapaan unik'}),
-      row('e','open',{answered:false,at:Date.now(),fresh:false}),row('f','waiting',{at:Date.now()-5*86400000,project:'Laporan'}),
+      row('e','open',{answered:false,at:listTime,fresh:false}),row('f','waiting',{at:fiveDaysAgo,project:'Laporan'}),
       ...Array.from({length:9},(_,i)=>row('z'+i,'open'))]};
     loaded=true;
     drawWork();
     must(kinds()==='run,need,open,done','newest first '+kinds());
-    must(headings().startsWith('Hari ini,')&&headings().endsWith(','+date(Date.now()-5*86400000))&&[...document.querySelectorAll('.row')].at(-1).dataset.key==='claude:f','day headings '+headings());
+    must(headings().startsWith('Hari ini,')&&headings().endsWith(','+date(fiveDaysAgo))&&[...document.querySelectorAll('.row')].at(-1).dataset.key==='claude:f','day headings '+headings());
     must($('.badge:not(.stuck)').textContent==='1','badge');
     rowOf('claude:c').ask='Izinkan debug Chrome';
     drawWork();
