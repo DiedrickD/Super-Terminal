@@ -8,6 +8,7 @@ mod digest;
 mod handoff;
 mod journal;
 mod launcher;
+mod mobile;
 mod phone;
 mod projects;
 mod proof;

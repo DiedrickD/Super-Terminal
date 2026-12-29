@@ -36,6 +36,7 @@
   const desk={lightMode:true,listen:(name,fn)=>listeners.set(name,fn)};
   desk.terminalMemory=id=>call('terminalMemory',{id});
   desk.phone=action=>call('phone',action);
+  desk.mobile=(action,data={})=>call('mobile',{action,...data});
   // A script with an address of its own is compiled once and then loaded from the code cache.
   const file=document.currentScript.dataset.terminal;
   desk.loadTerminal=()=>new Promise(resolve=>{
@@ -48,7 +49,7 @@
   for(const name of ['state','work','history','choose','useFolder','mark','seen','later','storage','rename','configure','refresh','edit','login','cancel','remove','folder','addAccount','keyLogin','billing','usage','open','close','proof','proofFolder','proofPdf']){
     desk[name]=arg=>call(name,arg);
   }
-  for(const name of ['input','activity','attention','visible','ack','resize','ready','smokeResult'])desk[name]=arg=>post(name,arg);
+  for(const name of ['mobileBoard','mobileLive','mobileDone','input','activity','attention','visible','ack','resize','ready','smokeResult'])desk[name]=arg=>post(name,arg);
   desk.copy=value=>{
     const fn=e=>{e.clipboardData.setData('text/plain',value);e.preventDefault()};
     document.addEventListener('copy',fn,{once:true});

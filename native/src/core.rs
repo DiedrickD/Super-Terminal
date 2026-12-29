@@ -5,6 +5,7 @@ use crate::{
     digest::{self, Digest},
     handoff, journal,
     launcher::{Action, Agent, Kind, Provider},
+    mobile::{self, Mobile},
     phone::{self, Phone, Status},
     projects::{self, Work},
     proof::{self, Proof},
@@ -41,6 +42,7 @@ pub struct Call {
     pub data: Value,
 }
 pub enum Event {
+    Mobile(Uuid, Value),
     Call(Call),
     Version(String),
     Identity(String, Value),
@@ -150,6 +152,7 @@ pub struct Engine {
     /// Tab states waiting for a scan, so the notification can show the latest prompt.
     alerts: Vec<(String, String)>,
     phone: Phone,
+    mobile: Mobile,
     visible: String,
     /// Tab to open when the last Windows notification is clicked.
     target: Option<String>,
@@ -260,6 +263,7 @@ impl Engine {
             next_scan: Instant::now(),
             alerts: vec![],
             phone: Phone::new(),
+            mobile: Mobile::load(&store.base),
             visible: String::new(),
             target: None,
             found: None,
@@ -307,6 +311,9 @@ impl Engine {
                 Ok(Event::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 Ok(event) => app.handle(event),
                 Err(mpsc::RecvTimeoutError::Timeout) => (),
+            }
+            if !app.smoke && app.connected && app.mobile.resume(&app.tx) {
+                app.publish_mobile();
             }
             for (id, signal) in app.signals.poll(&app.tabs) {
                 if signal.limits.is_object() {
@@ -1833,6 +1840,13 @@ impl Engine {
             text.push_str(if text.is_empty() { "" } else { " " });
             text.push_str(note);
         }
+        // Written on a phone. It follows the summary when another account takes over.
+        if agent && let Some(text) = d["say"].as_str().and_then(mobile::prompt) {
+            prompt = Some(match prompt {
+                Some(first) => format!("{first}{text}"),
+                None => text,
+            });
+        }
         let want = (agent && source.is_none() && d["proof"] == true).then(|| d["pdf"] == true);
         let known = session.as_ref();
         let known = known.map(|s| format!("{}:{s}", kind.provider().name()));
@@ -2010,6 +2024,18 @@ impl Engine {
                     .rename(&id, &name, d["all"] == true, &self.digest)?;
                 self.publish_work();
             }
+            "mobile" => {
+                ensure!(
+                    !self.smoke || d["action"] == "state",
+                    "Akses HP tidak tersedia saat pengujian."
+                );
+                let state = self.mobile.control(d, &self.tx);
+                self.publish_mobile();
+                return state.map(Some);
+            }
+            "mobileBoard" => self.mobile.send("board", d),
+            "mobileLive" => self.mobile.send("live", &json!({"data":d})),
+            "mobileDone" => self.mobile.send("done", d),
             "phone" => {
                 let action = d.as_str().context("Pilih tindakan untuk HP.")?;
                 match action {
@@ -2217,8 +2243,21 @@ impl Engine {
         }
         Ok(Some(Value::Null))
     }
+    fn publish_mobile(&self) {
+        self.sink.event("mobile", self.mobile.state());
+    }
+    fn on_mobile(&mut self, id: Uuid, data: Value) {
+        match self.mobile.receive(id, &data) {
+            Some(ask) => {
+                self.sink.event("phone", ask);
+            }
+            None if data["type"] != "do" => self.publish_mobile(),
+            None => (),
+        }
+    }
     fn handle(&mut self, event: Event) {
         match event {
+            Event::Mobile(id, data) => self.on_mobile(id, data),
             Event::Call(c) => {
                 let id = c.id;
                 match self.call(c) {

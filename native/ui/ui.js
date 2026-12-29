@@ -240,9 +240,15 @@ function qrCanvas(pixels,title) {
   return qr;
 }
 function phoneSettings() {
-  const section=el('section'),more=el('details','phone'),box=el('div','phone-body');
-  more.append(el('summary','','Notifikasi HP'),box);
-  section.append(more);
+  const section=el('section'),outer=el('details','phone'),panel=el('div','phone-body');
+  panel.id='mobile-panel';
+  outer.open=phonePairing();
+  const more=el('details','ntfy'),box=el('div','phone-body');
+  more.append(el('summary','','Notifikasi tambahan lewat ntfy'),box);
+  outer.append(el('summary','','Akses dan notifikasi HP'),panel,more);
+  outer.ontoggle=()=>{if(outer.open)phonePanel(panel);else {panel.replaceChildren();more.open=false;}};
+  if(outer.open)phonePanel(panel);
+  section.append(outer);
   let busy=false;
   async function update(action) {
     if(busy)return;

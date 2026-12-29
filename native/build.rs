@@ -43,6 +43,7 @@ fn main() {
         "ui/work.js",
         "ui/terminal.js",
         "ui/proof.js",
+        "ui/phone.js",
         "ui/storage.js",
         "ui/smoke.js",
     ]

@@ -125,6 +125,39 @@ window.runSmokeTest=async testAgents=>{
     must($('#detail .note').classList.contains('warn'),'running elsewhere');
     must(document.documentElement.scrollWidth<=innerWidth,'home overflow');
     pick('');
+
+    step='phone board';
+    const board=phoneBoard(),sentTo=key=>board.find(r=>r.key==='claude:'+key);
+    must(board.length===work.rows.length-1&&!sentTo('d'),'chats stay on the PC');
+    must(sentTo('a').kind==='need'&&sentTo('e').kind==='run'&&sentTo('c').kind==='done'&&sentTo('b').next==='Uji bayar','same status on the phone');
+    const menu=lines=>screenChoices({ready:true,term:{rows:lines.length,buffer:{active:{baseY:0,getLine:i=>({translateToString:()=>lines[i]})}}}}).map(c=>c.n+c.text).join('|');
+    must(menu(['Pakai yang mana?','❯ 1. Staging','     server uji','  2. Produksi','Enter to select'])==='1Staging|2Produksi','menu becomes buttons');
+    must(menu(['1. Baca file','2. Ubah file','3. Uji'])==='','a numbered list is not a menu');
+    must(menu(['❯ 1. Lama','  2. Lama','','│ ❯ 1. Ya │','│   2. Tidak │'])==='1Ya|2Tidak','only the latest menu');
+    const turn={began:500000,started:0,id:'x',options:{}},answer=(at,answered)=>{const old=standing;standing=()=>['new','Baru selesai menjawab'];try{return phoneRow({...work.rows[0],now:'Jawaban',at,answered},turn).now;}finally{standing=old;}};
+    must(answer(400000,true)===''&&answer(500100,false)===''&&answer(500100,true)==='Jawaban','an older answer is not sent as the new one');
+    // Menus of agents differ: a number answers at once, only moves the cursor, or does nothing until Enter.
+    const answered=async(way,name,provider='codex')=>{
+      let on=1,taken='',keys='';
+      const draw=()=>taken?['Baik, '+taken]:['Percaya folder ini?',...['Ya','Tidak','Nanti'].map((c,i)=>(on===i+1?'› ':'  ')+(i+1)+'. '+c)];
+      const term={rows:6,buffer:{active:{baseY:0,getLine:i=>({translateToString:()=>draw()[i]||''})}},input:k=>{
+        keys+=k==='\r'?'E':k==='\x1b[B'?'v':k==='\x1b[A'?'^':k;
+        if(taken)return;
+        if(k==='\r'&&way!=='deaf')taken=String(on);
+        else if(k==='\x1b[B')on++;
+        else if(k==='\x1b[A')on--;
+        else if(/\d/.test(k)){if(way==='number')taken=k;if(way==='cursor')on=Number(k);}
+      }};
+      const error=await phoneChoose({ready:true,provider,term},name,['Ya','Tidak','Nanti'][name-1]).then(()=>'',e=>e.message);
+      return [taken,keys,error?'gagal':''].join('/');
+    };
+    must((await Promise.all([answered('number','2'),answered('cursor','3'),answered('ignored','1'),answered('ignored','3'),answered('deaf','1'),answered('ignored','1','claude')])).join(' ')===
+      '2/2/ 3/3E/ 1/1E/ 3/3vvE/ /1E/gagal /1/gagal','every kind of menu gets the chosen answer');
+    let refused='';
+    await phoneActions.reply({key:'claude:e',text:'halo'}).catch(e=>{refused=e.message;});
+    must(refused.includes('jendela lain'),'work in another window is left alone');
+    await phoneActions.reply({key:'claude:a',text:' \u001b '}).catch(e=>{refused=e.message;});
+    must(refused==='Tulis pesan dulu.','control characters are not a message');
     work=savedWork;
     drawWork();
     report.work=true;
@@ -165,7 +198,14 @@ window.runSmokeTest=async testAgents=>{
 
     step='settings';
     settings();
-    $('.phone').open=true;
+    $('#body .phone').open=true;
+    await until('phone panel',()=>$('#mobile-panel .btn.primary')?.textContent==='Hubungkan HP');
+    onMobile({...mobile,on:false,offer:{pixels:'1'.repeat(441),pin:'012345'}});
+    must($('#mobile-panel .pin').textContent==='PIN 012345'&&$('#mobile-panel canvas'),'phone QR and PIN');
+    onMobile({...mobile,offer:null,devices:[{id:'a',name:'HP Uji',at:now,linked:true}]});
+    must($('#mobile-panel .device').textContent.includes('Terhubung sekarang')&&$('#settings span').textContent.includes('HP terhubung'),'paired phone');
+    onMobile({...mobile,devices:[]});
+    $('.ntfy').open=true;
     await until('phone pairing',()=>$('#body .phone canvas'));
     const firstTopic=$('#body .phone code').textContent;
     must(/^st-[a-f0-9]{32}$/.test(firstTopic)&&$('.phone canvas').width>150,'phone QR');
@@ -286,6 +326,9 @@ window.runSmokeTest=async testAgents=>{
     const header=$('.term.on');
     signal('working');
     await until('turn started',()=>$('.term.run .mark.run')&&$('#term-bar .mark.run'));
+    let stale='';
+    await phoneActions.key({key:'tab:'+t.id,name:'1',text:'Ya'}).catch(e=>{stale=e.message;});
+    must(stale.includes('sudah berubah'),'an answer to an older question is refused');
     const turnStart=t.runAt;
     must(turnStart&&t.turnClock&&turnStart>=t.started,'turn starts independently of tab');
     must(header===$('.term.on'),'status replaced the row');

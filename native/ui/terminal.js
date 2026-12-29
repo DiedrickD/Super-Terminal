@@ -118,6 +118,7 @@ function setClock(t,running) {
   // A failed turn also has a reason, but it is over.
   const paused=t.activity==='waiting'||t.activity==='running'&&!!t.why;
   if(running) {
+    if(!t.runAt&&!t.paused)t.began=Date.now();
     t.runAt??=Date.now()-(t.paused||0);
     t.paused=0;
     return;
@@ -208,6 +209,7 @@ function drawSide() {
   $('#home').setAttribute('aria-current',String(view==='home'));
   drawBar();
   tickTabs();
+  phoneSoon();
 }
 function drawBar() {
   const t=view==='terminal'&&selected(),bar=$('#term-bar');
@@ -316,7 +318,7 @@ async function openTab(options) {
   finally {if(options.session)starting.delete(once);}
 }
 async function launch(options) {
-  const {kind,account:id,model='',session,folder,name,unblocked=false,restarted=false,proof=false,pdf=false}=options;
+  const {kind,account:id,model='',session,folder,name,unblocked=false,restarted=false,proof=false,pdf=false,say='',quiet=false}=options;
   const p=account(id);
   if(!p||p.removing||state.login?.id===p.id)throw new Error('Akun ini sedang masuk atau keluar. Tunggu sebentar, lalu coba lagi.');
   await ensureRuntime();
@@ -338,8 +340,12 @@ async function launch(options) {
   panes.set(t.id,t);
   stage.append(node);
   node.append(t.loading);
-  showTab(t);
-  space.show(t.loading.firstElementChild);
+  // Opened from a phone: whoever is at the PC keeps their screen.
+  if(quiet)node.hidden=true;
+  else {
+    showTab(t);
+    space.show(t.loading.firstElementChild);
+  }
   try {
     term.open(node);
     watchActivity(t,activityChanged);
@@ -387,8 +393,9 @@ async function launch(options) {
       if (term.hasSelection()) copySelected();
       else pasteSelected();
     });
+    if(quiet)term.resize(110,34);
     const {cols,rows}=term;
-    const opened=await api.open({id:t.id,account:p.id,kind,model,session,folder,unblocked,restarted,proof,pdf,cols,rows});
+    const opened=await api.open({id:t.id,account:p.id,kind,model,session,folder,unblocked,restarted,proof,pdf,say,cols,rows});
     if(!panes.has(t.id))return;
     t.dir=opened.dir;
     t.opening=false;
@@ -413,7 +420,7 @@ function ended(t,message) {
   const box=el('div','ended',message),again=button('Buka lagi','rotate-cw',()=>{
     const {options}=t;
     dispose(t);
-    return openTab({...options,unblocked:false,restarted:false,folder:t.dir,session:rowOf(t.session)?t.session:options.session});
+    return openTab({...options,unblocked:false,restarted:false,say:'',quiet:false,folder:t.dir,session:rowOf(t.session)?t.session:options.session});
   });
   box.append(again,hint(button('','x',()=>dispose(t),'icon'),'Tutup terminal'));
   t.node.append(box);
@@ -535,6 +542,8 @@ api.listen('output',({id,bytes})=>{
   t.loading?.remove();
   t.loading=null;
   t.term.write(bytes,()=>api.ack({id}));
+  // A question can be reported before its answers are drawn.
+  if(t.activity==='waiting'||t.why)phoneSoon();
   lookSoon(t);
 });
 api.listen('exit',({id,exitCode})=>{
@@ -595,6 +604,7 @@ document.addEventListener('keydown',e=>{
   work=init.work;
   proofs=init.proof||{};
   loaded=work.rows.length>0;
+  api.mobile('state').then(onMobile).catch(()=>{});
   onState(state||init.state);
   showHome();
   space.nova();

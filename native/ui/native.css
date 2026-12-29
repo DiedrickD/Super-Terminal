@@ -298,6 +298,10 @@ dialog::backdrop {background:#000000b0}
 .phone-body {grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;padding:6px 0}
 .phone-body label {max-width:100%}
 .phone-body select {width:100%}
+.phone-body .pin {justify-self:center;font:600 20px var(--mono);letter-spacing:2px}
+.phone-body .device {display:flex;align-items:center;gap:12px;width:100%}
+.phone-body .device .two {flex:1;min-width:0}
+.phone .ntfy summary {font-size:13px;font-weight:400;color:var(--muted);margin-top:8px}
 #form-error {color:var(--bad);font-size:13px;margin-top:12px}
 #buttons {display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 #buttons .left {margin-right:auto}

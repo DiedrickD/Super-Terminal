@@ -453,7 +453,7 @@ fn window(smoke: bool) -> Result<HWND> {
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, (&raw const tone).cast(), 4);
         // The window is there at once, and the interface fills it when ready.
         if !smoke {
-            let _ = ShowWindow(hwnd, SW_SHOW);
+            let _ = ShowWindow(hwnd, if at_startup() { SW_SHOWMINNOACTIVE } else { SW_SHOW });
         }
         Ok(hwnd)
     }
@@ -608,6 +608,11 @@ fn close_browser(hwnd: HWND, env: &ICoreWebView2Environment, view: &ICoreWebView
     }
 }
 
+/// Windows opened the app after signing in. It then stays in the taskbar.
+fn at_startup() -> bool {
+    std::env::args_os().any(|a| a == "--startup")
+}
+
 pub fn run(store: Store, bin: Option<PathBuf>, smoke: bool, start: Instant) -> Result<()> {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
@@ -664,7 +669,7 @@ pub fn run(store: Store, bin: Option<PathBuf>, smoke: bool, start: Instant) -> R
                             RING.set(web.and_then(|web| Ring::new(&host, &web).ok()));
                             READY.set(true);
                             let _ = fs::write(&log, start.elapsed().as_millis().to_string());
-                            if !smoke {
+                            if !smoke && !at_startup() {
                                 let _ = ShowWindow(hwnd, SW_SHOW);
                                 let _ = SetForegroundWindow(hwnd);
                             }

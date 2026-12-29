@@ -21,6 +21,10 @@ try {
         $env:CARGO_BUILD_JOBS = '4'
     }
     if (-not $SkipBuild) {
+        node.exe ..\scripts\mobile-icons.cjs
+        if ($LASTEXITCODE -ne 0) {throw 'Pembuatan ikon HP gagal.'}
+        node.exe --test ..\test\mobile.test.cjs
+        if ($LASTEXITCODE -ne 0) {throw 'Uji akses HP gagal.'}
         if (-not (Test-Path -LiteralPath '..\node_modules\@xterm\xterm\lib\xterm.js')) {
             throw 'Jalankan npm.cmd ci di folder SuperTerminal terlebih dahulu.'
         }
@@ -63,6 +67,16 @@ try {
     $live = Get-Process -Name 'Super Terminal Rust' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
     $resolved = (Resolve-Path -LiteralPath $destination).Path
     if ($resolved -ne $destination) {throw 'Folder tujuan berubah.'}
+    $mobile = Join-Path $destination 'mobile'
+    if ((Test-Path -LiteralPath $mobile) -and (Get-Item -LiteralPath $mobile).LinkType) {throw 'Folder HP tidak aman.'}
+    New-Item -ItemType Directory -Path $mobile -Force | Out-Null
+    foreach ($item in 'server.cjs','index.html','app.js','app.css','192.png') {
+        Copy-Item -LiteralPath (Join-Path '..\mobile' $item) -Destination $mobile -Force
+    }
+    # Built separately by build-android.ps1, because it needs the Android SDK.
+    if (Test-Path -LiteralPath '..\mobile\super-terminal.apk') {
+        Copy-Item -LiteralPath '..\mobile\super-terminal.apk' -Destination $mobile -Force
+    } else {Write-Warning 'Aplikasi Android belum dibuat. Jalankan scripts\build-android.ps1 supaya bisa diunduh dari halaman QR.'}
     $installedDll = Join-Path $destination 'WebView2Loader.dll'
     if (-not (Test-Path -LiteralPath $installedDll) -or
         (Get-FileHash -LiteralPath $installedDll).Hash -ne (Get-FileHash -LiteralPath $dll.FullName).Hash) {
