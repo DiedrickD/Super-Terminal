@@ -38,8 +38,9 @@ use windows::{
 };
 
 /// Every agent opened here works without permission prompts, as the user asked.
+/// Codex also skips its menu about nearing a limit: it would block the terminal and wait for an answer.
 pub const SKIP: &str = "--dangerously-skip-permissions";
-pub const ACCESS: &str = r#"--no-daemon --sandbox danger-full-access --ask-for-approval never -c model_provider=\"openai\" -c forced_login_method=\"chatgpt\""#;
+pub const ACCESS: &str = r#"--no-daemon --sandbox danger-full-access --ask-for-approval never -c notice.hide_rate_limit_model_nudge=true -c model_provider=\"openai\" -c forced_login_method=\"chatgpt\""#;
 
 fn pipe() -> Result<(File, File)> {
     let (mut read, mut write) = (HANDLE::default(), HANDLE::default());
